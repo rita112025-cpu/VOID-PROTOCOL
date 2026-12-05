@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  min-width: 1280px;
+  background: #05080d;
+  color: #cbd5e1;
+  font-family: "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+}

@@ -1,0 +1,217 @@
+import { enemyIsInRange } from '../combat/targeting';
+import type { GameState } from '../core/GameState';
+import { groundItemMarks, type GroundMark, type MarkCategory } from './groundItemMarks';
+import type { EnemyKind } from '../data/enemies';
+import type { Enemy, EnemyAiState } from '../entities/Enemy';
+import { roomAt, type RoomType } from '../world/GameMap';
+
+export const TILE_SIZE = 20;
+
+/** One letter per kind, so enemies can be told apart without relying on colour. */
+export const ENEMY_LETTER: Readonly<Record<EnemyKind, string>> = { drone: 'D', robot: 'R', mutant: 'M', hunter: 'H' };
+
+export const ENEMY_COLOR: Readonly<Record<EnemyKind, string>> = {
+  drone: '#e879f9',
+  robot: '#fb7185',
+  mutant: '#a3e635',
+  hunter: '#fb923c',
+};
+
+/** Outline colour by what the enemy is doing. */
+const STATE_OUTLINE: Readonly<Record<EnemyAiState, string>> = {
+  idle: '#64748b',
+  chase: '#ef4444',
+  search: '#f59e0b',
+};
+
+const COLORS = {
+  background: '#05080d',
+  wall: '#0b1220',
+  wallEdge: '#1b2a3a',
+  floor: '#122030',
+  corridor: '#0f1a26',
+  grid: 'rgba(56, 189, 248, 0.06)',
+  exit: '#2dd4bf',
+  exitLocked: '#f43f5e',
+  player: '#22d3ee',
+  playerGlow: 'rgba(34, 211, 238, 0.35)',
+} as const;
+
+/** Subtle tint per room type so the player can read the floor layout. */
+const ROOM_TINT: Readonly<Record<RoomType, string>> = {
+  start: '#12303a',
+  exit: '#123a34',
+  enemy: '#2a1c18',
+  supply: '#15301f',
+  event: '#241a36',
+  boss: '#3a1218',
+  empty: COLORS.floor,
+};
+
+/** Colour per kind of item lying on the floor: consumables green, weapons orange, armor blue, chips pink. */
+export const ITEM_COLOR: Readonly<Record<MarkCategory, string>> = {
+  consumable: '#34d399',
+  weapon: '#fb923c',
+  armor: '#38bdf8',
+  chip: '#e879f9',
+};
+
+/** A small square per tile with items (the colour of the one picked up first), with the count when several. */
+function drawGroundMark(ctx: CanvasRenderingContext2D, mark: GroundMark): void {
+  const size = TILE_SIZE * 0.36;
+  const cx = mark.position.x * TILE_SIZE + TILE_SIZE / 2;
+  const cy = mark.position.y * TILE_SIZE + TILE_SIZE / 2;
+  ctx.fillStyle = ITEM_COLOR[mark.category];
+  ctx.fillRect(cx - size / 2, cy - size / 2, size, size);
+  ctx.strokeStyle = 'rgba(5, 8, 13, 0.9)';
+  ctx.strokeRect(cx - size / 2 + 0.5, cy - size / 2 + 0.5, size - 1, size - 1);
+  if (mark.count > 1) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = `bold ${Math.round(TILE_SIZE * 0.4)}px monospace`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(String(mark.count), mark.position.x * TILE_SIZE + TILE_SIZE - 1, mark.position.y * TILE_SIZE + TILE_SIZE);
+  }
+}
+
+export function drawGame(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const { map, player } = state;
+  ctx.fillStyle = COLORS.background;
+  ctx.fillRect(0, 0, map.width * TILE_SIZE, map.height * TILE_SIZE);
+
+  for (let y = 0; y < map.height; y++) {
+    for (let x = 0; x < map.width; x++) {
+      const tile = map.tiles[y * map.width + x];
+      const px = x * TILE_SIZE;
+      const py = y * TILE_SIZE;
+      if (tile === 'wall') {
+        ctx.fillStyle = COLORS.wall;
+        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+        continue;
+      }
+      const room = roomAt(map, { x, y });
+      ctx.fillStyle = room ? ROOM_TINT[room.type] : COLORS.corridor;
+      ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+      ctx.strokeStyle = COLORS.grid;
+      ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+      if (tile === 'exit') {
+        drawExit(ctx, px, py, state.floorBossDefeated);
+      }
+    }
+  }
+  drawWallEdges(ctx, state);
+  for (const mark of groundItemMarks(state)) drawGroundMark(ctx, mark);
+
+  const canStrike = state.status === 'playing' && player.attacksLeft > 0;
+  for (const enemy of state.enemies) {
+    const reachable = canStrike && enemyIsInRange(state, enemy);
+    drawEnemy(ctx, enemy, reachable);
+  }
+
+  const cx = player.position.x * TILE_SIZE + TILE_SIZE / 2;
+  const cy = player.position.y * TILE_SIZE + TILE_SIZE / 2;
+  ctx.fillStyle = state.status === 'lost' ? 'rgba(239, 68, 68, 0.4)' : COLORS.playerGlow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, TILE_SIZE * 0.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = state.status === 'lost' ? '#94a3b8' : COLORS.player;
+  ctx.beginPath();
+  ctx.arc(cx, cy, TILE_SIZE * 0.32, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (state.status === 'lost') {
+    ctx.fillStyle = 'rgba(5, 8, 13, 0.55)';
+    ctx.fillRect(0, 0, map.width * TILE_SIZE, map.height * TILE_SIZE);
+  }
+}
+
+/** Body outline per kind: Drone diamond, Robot square, Mutant triangle, Hunter circle. */
+function traceBody(ctx: CanvasRenderingContext2D, kind: EnemyKind, cx: number, cy: number, r: number): void {
+  ctx.beginPath();
+  if (kind === 'drone') {
+    ctx.moveTo(cx, cy - r);
+    ctx.lineTo(cx + r, cy);
+    ctx.lineTo(cx, cy + r);
+    ctx.lineTo(cx - r, cy);
+    ctx.closePath();
+  } else if (kind === 'robot') {
+    ctx.rect(cx - r * 0.85, cy - r * 0.85, r * 1.7, r * 1.7);
+  } else if (kind === 'mutant') {
+    ctx.moveTo(cx, cy - r);
+    ctx.lineTo(cx + r, cy + r * 0.85);
+    ctx.lineTo(cx - r, cy + r * 0.85);
+    ctx.closePath();
+  } else {
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  }
+}
+
+function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, reachable: boolean): void {
+  const px = enemy.position.x * TILE_SIZE;
+  const py = enemy.position.y * TILE_SIZE;
+  const cx = px + TILE_SIZE / 2;
+  const cy = py + TILE_SIZE / 2 + 1;
+  const r = TILE_SIZE * 0.4;
+
+  if (reachable) {
+    ctx.strokeStyle = COLORS.player;
+    ctx.setLineDash([3, 2]);
+    ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+    ctx.setLineDash([]);
+  }
+
+  traceBody(ctx, enemy.kind, cx, cy, r);
+  ctx.fillStyle = ENEMY_COLOR[enemy.kind];
+  ctx.fill();
+  ctx.strokeStyle = STATE_OUTLINE[enemy.aiState];
+  ctx.lineWidth = enemy.aiState === 'idle' ? 1 : 2;
+  if (enemy.aiState === 'search') ctx.setLineDash([3, 2]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineWidth = 1;
+
+  ctx.fillStyle = '#05080d';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(ENEMY_LETTER[enemy.kind], cx, cy + 1);
+
+  // Health bar along the top edge of the tile.
+  const ratio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
+  ctx.fillStyle = '#0b1220';
+  ctx.fillRect(px + 2, py + 1, TILE_SIZE - 4, 3);
+  ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#f59e0b' : '#ef4444';
+  ctx.fillRect(px + 2, py + 1, Math.max(1, Math.round((TILE_SIZE - 4) * ratio)), 3);
+}
+
+function drawExit(ctx: CanvasRenderingContext2D, px: number, py: number, unlocked: boolean): void {
+  ctx.strokeStyle = unlocked ? COLORS.exit : COLORS.exitLocked;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+  ctx.beginPath();
+  ctx.moveTo(px + TILE_SIZE / 2, py + 5);
+  ctx.lineTo(px + TILE_SIZE / 2, py + TILE_SIZE - 5);
+  ctx.moveTo(px + 5, py + TILE_SIZE / 2);
+  ctx.lineTo(px + TILE_SIZE - 5, py + TILE_SIZE / 2);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+}
+
+/** Thin outline on wall tiles that touch walkable space, for a cleaner silhouette. */
+function drawWallEdges(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const { map } = state;
+  const walkable = (x: number, y: number): boolean =>
+    x >= 0 && y >= 0 && x < map.width && y < map.height && map.tiles[y * map.width + x] !== 'wall';
+  ctx.fillStyle = COLORS.wallEdge;
+  for (let y = 0; y < map.height; y++) {
+    for (let x = 0; x < map.width; x++) {
+      if (walkable(x, y)) continue;
+      const px = x * TILE_SIZE;
+      const py = y * TILE_SIZE;
+      if (walkable(x, y + 1)) ctx.fillRect(px, py + TILE_SIZE - 2, TILE_SIZE, 2);
+      if (walkable(x, y - 1)) ctx.fillRect(px, py, TILE_SIZE, 2);
+      if (walkable(x + 1, y)) ctx.fillRect(px + TILE_SIZE - 2, py, 2, TILE_SIZE);
+      if (walkable(x - 1, y)) ctx.fillRect(px, py, 2, TILE_SIZE);
+    }
+  }
+}

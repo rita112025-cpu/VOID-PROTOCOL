@@ -1,0 +1,181 @@
+import type { EquipSlot, ItemId } from '../data/items';
+import type { SkillId } from '../data/skills';
+import { ITEM_USES_PER_TURN, createPlayer } from '../entities/Player';
+import { equip, unequip, useItem } from '../systems/EquipmentSystem';
+import { survivalTick } from '../systems/OxygenSystem';
+import { pickUpAt } from '../systems/PickupSystem';
+import { chooseSkill, useSkill } from '../systems/SkillSystem';
+import { effectiveStats } from '../systems/StatsSystem';
+import { getRoom, getTile, isPassable, roomCenter } from '../world/GameMap';
+import { spawnEnemies } from '../world/EnemySpawner';
+import { spawnLoot } from '../world/LootSpawner';
+import { generateMap } from '../world/MapGenerator';
+import { playerAttack, runEnemyPhase } from '../combat/CombatEngine';
+import { samePosition, step, type Direction } from './geometry';
+import { appendLog, type GameState } from './GameState';
+import { RandomGenerator } from './RandomGenerator';
+
+/** Phase 1 ships a single floor; the generator already accepts more. */
+export const DEFAULT_MAX_FLOORS = 1;
+
+/** Seed of the run-wide RNG stream (combat, loot, events). Map layout uses its own per-floor seed. */
+export function runSeed(seed: string): string {
+  return `${seed}:run`;
+}
+
+export type GameAction =
+  | { type: 'move'; direction: Direction }
+  | { type: 'attack'; targetId: number }
+  | { type: 'useItem'; item: ItemId }
+  | { type: 'equip'; item: ItemId }
+  | { type: 'unequip'; slot: EquipSlot }
+  | { type: 'useSkill'; skill: SkillId; targetId?: number }
+  | { type: 'chooseSkill'; skill: SkillId }
+  | { type: 'endTurn' };
+
+export function createNewGame(seed: string, maxFloors: number = DEFAULT_MAX_FLOORS): GameState {
+  const map = generateMap(seed, { floor: 1 });
+  const state: GameState = {
+    seed,
+    floor: 1,
+    maxFloors,
+    map,
+    player: createPlayer(roomCenter(getRoom(map, map.startRoomId))),
+    enemies: [],
+    nextEnemyId: 1,
+    groundItems: [],
+    nextItemId: 1,
+    turn: 1,
+    status: 'playing',
+    lostReason: null,
+    floorBossDefeated: false,
+    rngState: new RandomGenerator(runSeed(seed)).getState(),
+    log: [],
+  };
+  return { ...state, log: appendLog(state, `第 1 層：已進入太空站。Seed ${seed}`) };
+}
+
+/**
+ * A real run: `createNewGame` plus the first floor's enemies. Adds no log line,
+ * so clearing `enemies` and resetting `nextEnemyId` gives exactly `createNewGame(seed)`.
+ * (`createNewGame` itself stays an enemy-free floor; saves migrated from v1 are the same.)
+ */
+export function startRun(seed: string, maxFloors: number = DEFAULT_MAX_FLOORS): GameState {
+  const base = createNewGame(seed, maxFloors);
+  const { enemies, nextEnemyId } = spawnEnemies(seed, base.floor, base.map, base.player.position);
+  const { items: groundItems, nextItemId } = spawnLoot(seed, base.floor, base.map);
+  return { ...base, enemies, nextEnemyId, groundItems, nextItemId };
+}
+
+/** Pure reducer: never mutates `state`, returns the next state. */
+export function applyAction(state: GameState, action: GameAction): GameState {
+  if (state.status !== 'playing') return state;
+  // A pending skill choice comes first: nothing else is allowed until the player has chosen.
+  if (state.player.skillOffer !== null && action.type !== 'chooseSkill') {
+    return { ...state, log: appendLog(state, '請先選擇技能。') };
+  }
+  switch (action.type) {
+    case 'move':
+      return movePlayer(state, action.direction);
+    case 'attack':
+      return playerAttack(state, action.targetId);
+    case 'useItem':
+      return useItem(state, action.item);
+    case 'equip':
+      return equip(state, action.item);
+    case 'unequip':
+      return unequip(state, action.slot);
+    case 'useSkill':
+      return useSkill(state, action.skill, action.targetId);
+    case 'chooseSkill':
+      return chooseSkill(state, action.skill);
+    case 'endTurn':
+      return endTurn(state);
+  }
+}
+
+function movePlayer(state: GameState, direction: Direction): GameState {
+  const { player } = state;
+  if (player.movesLeft <= 0) {
+    return { ...state, log: appendLog(state, '本回合移動力已用完，請結束回合。') };
+  }
+  const target = step(player.position, direction);
+  if (!isPassable(state.map, target)) {
+    return state;
+  }
+  // An enemy blocks the tile like a wall does: no movement is spent, only a hint is logged.
+  if (state.enemies.some((enemy) => samePosition(enemy.position, target))) {
+    return { ...state, log: appendLog(state, '前方有敵人。') };
+  }
+  const arrived: GameState = {
+    ...state,
+    player: { ...player, position: target, movesLeft: player.movesLeft - 1 },
+  };
+  const moved = pickUpAt(arrived);
+  return getTile(state.map, target) === 'exit' ? reachExit(moved) : moved;
+}
+
+function reachExit(state: GameState): GameState {
+  if (!state.floorBossDefeated) {
+    return { ...state, log: appendLog(state, '出口已鎖定：先擊敗本層 Boss。') };
+  }
+  if (state.floor >= state.maxFloors) {
+    return { ...state, status: 'won', log: appendLog(state, '抵達逃生核心，成功脫離太空站！') };
+  }
+  return enterFloor(state, state.floor + 1);
+}
+
+function enterFloor(state: GameState, floor: number): GameState {
+  const map = generateMap(state.seed, { floor });
+  const start = roomCenter(getRoom(map, map.startRoomId));
+  // Enemies belong to a floor: the new floor gets its own, numbered from 1,
+  // decided by the seed and the floor number alone (not by how the run went).
+  const { enemies, nextEnemyId } = spawnEnemies(state.seed, floor, map, start);
+  // Items belong to a floor too: the new floor's supply rooms are filled, the old floor's items stay behind.
+  const { items: groundItems, nextItemId } = spawnLoot(state.seed, floor, map);
+  const effective = effectiveStats(state.player);
+  const next: GameState = {
+    ...state,
+    floor,
+    map,
+    floorBossDefeated: false,
+    enemies,
+    nextEnemyId,
+    groundItems,
+    nextItemId,
+    player: {
+      ...state.player,
+      position: start,
+      movesLeft: effective.movement,
+      attacksLeft: effective.attacksPerTurn,
+    },
+  };
+  return { ...next, log: appendLog(next, `進入第 ${floor} 層。`) };
+}
+
+/**
+ * Ends the player's turn: the enemies act, and if the player is still standing
+ * the next turn begins (movement and attacks restored). A player who goes down
+ * ends the game on the current turn. A player already standing on the exit when
+ * it unlocks leaves at the end of the turn, so they never have to step off and back on.
+ */
+function endTurn(state: GameState): GameState {
+  const afterEnemies = runEnemyPhase(state);
+  if (afterEnemies.status !== 'playing') return afterEnemies;
+  // Survival upkeep (oxygen, suffocation, energy, effects); suffocation can end the run on this turn.
+  const upkept = survivalTick(afterEnemies);
+  if (upkept.status !== 'playing') return upkept;
+  const effective = effectiveStats(upkept.player);
+  const next: GameState = {
+    ...upkept,
+    turn: upkept.turn + 1,
+    player: {
+      ...upkept.player,
+      movesLeft: effective.movement,
+      attacksLeft: effective.attacksPerTurn,
+      itemUsesLeft: ITEM_USES_PER_TURN,
+    },
+  };
+  const onExit = getTile(upkept.map, upkept.player.position) === 'exit';
+  return onExit && upkept.floorBossDefeated ? reachExit(next) : next;
+}
