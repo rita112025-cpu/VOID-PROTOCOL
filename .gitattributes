@@ -1,0 +1,3 @@
+# Recorded save files are compared byte for byte (hash-pinned in tests/Fixtures.test.ts):
+# never convert their line endings.
+tests/fixtures/*.json -text

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+test-results/
+.vitest/
+playwright-report/
+*.log
+.DS_Store
