@@ -1,3 +1,7 @@
 # Recorded save files are compared byte for byte (hash-pinned in tests/Fixtures.test.ts):
 # never convert their line endings.
 tests/fixtures/*.json -text
+
+# The balance summary is compared byte for byte by `npm run balance` (toMatchFileSnapshot):
+# keep it exactly as vitest wrote it.
+docs/balance/summary.md -text
