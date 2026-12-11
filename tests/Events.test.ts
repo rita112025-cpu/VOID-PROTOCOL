@@ -112,7 +112,10 @@ describe('placement (2.1)', () => {
 describe('trigger (2.1)', () => {
   /** startRun with the player one step outside the event room, the step that enters it, and the tile it enters. */
   function atDoor(seed: string): { state: GameState; action: GameAction; inside: { x: number; y: number } } {
-    const run = { ...startRun(seed), enemies: [], nextEnemyId: 1 };
+    // Phase 4 step 4 (docs/PHASE4_PLAN.md section 11 item 2): startRun now also places the Boss, so `boss` is
+    // cleared and `bossEncounter` is set back to 'none' too, otherwise the save validation fails because
+    // boss.enemyId has no overseer.
+    const run = { ...startRun(seed), enemies: [], nextEnemyId: 1, boss: null, bossEncounter: 'none' as const };
     const room = eventRoomOf(run);
     const path = findPath(run.map, run.player.position, roomCenter(room))!;
     const index = path.findIndex((p) => roomContains(room, p));

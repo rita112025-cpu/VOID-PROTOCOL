@@ -1,5 +1,6 @@
 import { enemyIsInRange } from '../combat/targeting';
 import type { GameState } from '../core/GameState';
+import { bossOverlay } from './bossOverlays';
 import { groundItemMarks, type GroundMark, type MarkCategory } from './groundItemMarks';
 import type { AnyEnemyKind } from '../data/enemies';
 import type { Enemy, EnemyAiState } from '../entities/Enemy';
@@ -111,11 +112,12 @@ export function drawGame(ctx: CanvasRenderingContext2D, state: GameState): void 
   }
   drawWallEdges(ctx, state);
   for (const mark of groundItemMarks(state)) drawGroundMark(ctx, mark);
+  drawBossOverlays(ctx, state);
 
   const canStrike = state.status === 'playing' && player.attacksLeft > 0;
   for (const enemy of state.enemies) {
     const reachable = canStrike && enemyIsInRange(state, enemy);
-    drawEnemy(ctx, enemy, reachable);
+    drawEnemy(ctx, enemy, reachable, state);
   }
 
   const cx = player.position.x * TILE_SIZE + TILE_SIZE / 2;
@@ -156,7 +158,46 @@ function traceBody(ctx: CanvasRenderingContext2D, kind: AnyEnemyKind, cx: number
   }
 }
 
-function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, reachable: boolean): void {
+/** The boss lock, blast rings and shield ring, under the enemies but over the floor. */
+function drawBossOverlays(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const overlay = bossOverlay(state);
+  if (overlay === null) return;
+  if (overlay.blast !== null) {
+    for (const tile of overlay.blast.inner) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
+      ctx.fillRect(tile.x * TILE_SIZE, tile.y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+    }
+    for (const tile of overlay.blast.outer) {
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+      ctx.fillRect(tile.x * TILE_SIZE, tile.y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+    }
+  }
+  if (overlay.telegraph !== null) {
+    for (const tile of overlay.telegraph) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.3)';
+      ctx.fillRect(tile.x * TILE_SIZE, tile.y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tile.x * TILE_SIZE + 0.5, tile.y * TILE_SIZE + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+    }
+  }
+  if (overlay.shielded) {
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(
+      overlay.position.x * TILE_SIZE + TILE_SIZE / 2,
+      overlay.position.y * TILE_SIZE + TILE_SIZE / 2,
+      TILE_SIZE * 0.62,
+      0,
+      Math.PI * 2,
+    );
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+}
+
+function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, reachable: boolean, state: GameState): void {
   const px = enemy.position.x * TILE_SIZE;
   const py = enemy.position.y * TILE_SIZE;
   const cx = px + TILE_SIZE / 2;
@@ -192,6 +233,40 @@ function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, reachable: boole
   ctx.fillRect(px + 2, py + 1, TILE_SIZE - 4, 3);
   ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#f59e0b' : '#ef4444';
   ctx.fillRect(px + 2, py + 1, Math.max(1, Math.round((TILE_SIZE - 4) * ratio)), 3);
+
+  // The overseer's phase above its tile, and the phase 3 overload countdown as a badge.
+  if (enemy.kind === 'overseer' && state.boss !== null && state.boss.enemyId === enemy.id) {
+    ctx.fillStyle = '#f43f5e';
+    ctx.font = 'bold 9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(`第${state.boss.phase}階段`, cx, py - 2);
+    if (state.boss.phase === 3 && state.boss.overloadTimer > 0) {
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(px + TILE_SIZE - 6, py + TILE_SIZE - 6, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#05080d';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(state.boss.overloadTimer), px + TILE_SIZE - 6, py + TILE_SIZE - 5);
+    }
+  }
+
+  // A Guardian in its defensive stance: a double amber outline and a 防 badge.
+  if (enemy.kind === 'guardian' && enemy.guard?.active === true) {
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(px + 1.5, py + 1.5, TILE_SIZE - 3, TILE_SIZE - 3);
+    ctx.strokeRect(px + 3.5, py + 3.5, TILE_SIZE - 7, TILE_SIZE - 7);
+    ctx.lineWidth = 1;
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 9px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('防', px + 2, py + TILE_SIZE - 2);
+  }
 }
 
 function drawExit(ctx: CanvasRenderingContext2D, px: number, py: number, unlocked: boolean): void {

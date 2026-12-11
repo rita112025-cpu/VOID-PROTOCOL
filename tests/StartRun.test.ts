@@ -34,7 +34,13 @@ describe('startRun', () => {
       // Was: { ...run, enemies: [], nextEnemyId: 1 }.
       // Requirement change (Phase 4 step 2, docs/PHASE4_PLAN.md section 11 item 2): startRun now also places the
       // floor's events, so `events` is cleared too. Was: { ...run, enemies: [], nextEnemyId: 1, groundItems: [], nextItemId: 1 }.
-      expect({ ...run, enemies: [], nextEnemyId: 1, groundItems: [], nextItemId: 1, events: [] }, `seed ${seed}`).toEqual(createNewGame(seed));
+      // Requirement change (Phase 4 step 4, docs/PHASE4_PLAN.md section 11 item 2): startRun now also places the
+      // Boss, so `boss` is cleared and `bossEncounter` is set back to 'none' too.
+      // Was: { ...run, enemies: [], nextEnemyId: 1, groundItems: [], nextItemId: 1, events: [] }.
+      expect(
+        { ...run, enemies: [], nextEnemyId: 1, groundItems: [], nextItemId: 1, events: [], boss: null, bossEncounter: 'none' as const },
+        `seed ${seed}`,
+      ).toEqual(createNewGame(seed));
     }
   });
 

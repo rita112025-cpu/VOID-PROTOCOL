@@ -68,7 +68,8 @@ describe('placement (3.2, 3.3)', () => {
       expect(guardian.position, `seed ${seed}`).toEqual(expected);
       expect(isCorridor(run.map, guardian.position), `seed ${seed}`).toBe(true);
       expect(guardian.id, `seed ${seed}`).toBe(spawned.nextEnemyId);
-      expect(run.nextEnemyId, `seed ${seed}`).toBe(spawned.nextEnemyId + 1);
+      // Phase 4 step 4: startRun also places the Boss after the Guardian, so the id counter advances by 2, not 1.
+      expect(run.nextEnemyId, `seed ${seed}`).toBe(spawned.nextEnemyId + 2);
       expect(guardian).toEqual(createEnemy('guardian', guardian.id, guardian.position));
       expect(run.rngState, `seed ${seed}`).toBe(base.rngState);
       expect(validateGameState(viaJson(run)), `seed ${seed}`).toBeNull();

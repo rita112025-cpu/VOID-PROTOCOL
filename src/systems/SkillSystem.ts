@@ -1,4 +1,4 @@
-import { GUARDED_NOTE, alertEnemy, damageToEnemy, defeatEnemy } from '../combat/CombatEngine';
+import { GUARDED_NOTE, HALVED_NOTE, alertEnemy, damageToEnemy, defeatEnemy, hitBoss } from '../combat/CombatEngine';
 import { calculateDamage, applyDamage } from '../combat/DamageCalculator';
 import { reachProblem } from '../combat/targeting';
 import { appendLog, type GameState } from '../core/GameState';
@@ -61,18 +61,30 @@ function spend(player: PlayerState, energy: number, attacks: number, items: numb
   };
 }
 
-/** One skill hit on `target`: damage, then either a defeat (with its note) or an alerted survivor. */
-function strike(state: GameState, target: Enemy, attack: number, multiplier: number): { state: GameState; text: string } {
+/**
+ * One skill hit on `target`: damage, then either a defeat (with its note) or
+ * an alerted survivor. `notes` are the boss's own log lines (a phase entry, the
+ * defeat line), appended by the caller after the skill's log line.
+ */
+function strike(state: GameState, target: Enemy, attack: number, multiplier: number): { state: GameState; text: string; notes: string[] } {
   const name = enemyDef(target.kind).name;
   // A Guardian in its stance takes GUARDED_DAMAGE from each hit; every other target is hit as before.
   const guard = target.guard?.active === true ? GUARDED_NOTE : '';
   const damage = damageToEnemy(target, calculateDamage(attack * multiplier, target.defense));
+  // The boss has its own damage order (docs/PHASE4_PLAN.md 4.3), never defeatEnemy.
+  if (target.kind === 'overseer') {
+    const bossHit = hitBoss(state, target, damage);
+    const text = `${name} 受到 ${bossHit.damage} 點傷害${guard}${bossHit.halved ? HALVED_NOTE : ''}${
+      bossHit.defeated ? '，被擊敗了！' : `（剩餘 HP ${bossHit.hp}/${target.maxHp}）。`
+    }`;
+    return { state: bossHit.state, text, notes: bossHit.notes };
+  }
   const hp = applyDamage(target.hp, damage);
   if (hp === 0) {
     const { state: next, note } = defeatEnemy(state, target);
-    return { state: next, text: `${name} 受到 ${damage} 點傷害${guard}，被擊敗了！${note}` };
+    return { state: next, text: `${name} 受到 ${damage} 點傷害${guard}，被擊敗了！${note}`, notes: [] };
   }
-  return { state: alertEnemy(state, target, hp), text: `${name} 受到 ${damage} 點傷害${guard}（剩餘 HP ${hp}/${target.maxHp}）。` };
+  return { state: alertEnemy(state, target, hp), text: `${name} 受到 ${damage} 點傷害${guard}（剩餘 HP ${hp}/${target.maxHp}）。`, notes: [] };
 }
 
 /**
@@ -116,7 +128,9 @@ export function useSkill(state: GameState, skill: SkillId, targetId?: number): G
     if (problem === 'sight') return refuse(state, '目標不在視線內。');
     const paid: GameState = { ...state, player: spend(player, energy, 1, 0) };
     const hit = strike(paid, target, attack, multiplier);
-    return { ...hit.state, log: appendLog(hit.state, `你使用 ${def.name}：${hit.text}`) };
+    let next: GameState = { ...hit.state, log: appendLog(hit.state, `你使用 ${def.name}：${hit.text}`) };
+    for (const note of hit.notes) next = { ...next, log: appendLog(next, note) };
+    return next;
   }
 
   // pulse-wave: every enemy within the skill's range; the next tile needs no view, further ones do.
@@ -128,11 +142,18 @@ export function useSkill(state: GameState, skill: SkillId, targetId?: number): G
   if (inWave.length === 0) return refuse(state, '範圍內沒有敵人。');
   let current: GameState = { ...state, player: spend(player, energy, 1, 0) };
   const parts: string[] = [];
+  const notes: string[] = [];
   for (const enemy of inWave) {
-    const live = current.enemies.find((candidate) => candidate.id === enemy.id) as Enemy;
+    // A boss killed earlier in the wave takes its summons with it (docs/PHASE4_PLAN.md 4.3), so one of the
+    // wave's targets may already be gone; it is simply skipped, never hit again.
+    const live = current.enemies.find((candidate) => candidate.id === enemy.id);
+    if (live === undefined) continue;
     const hit = strike(current, live, attack, multiplier);
     current = hit.state;
     parts.push(hit.text);
+    notes.push(...hit.notes);
   }
-  return { ...current, log: appendLog(current, `你使用 ${def.name}：${parts.join(' ')}`) };
+  let next: GameState = { ...current, log: appendLog(current, `你使用 ${def.name}：${parts.join(' ')}`) };
+  for (const note of notes) next = { ...next, log: appendLog(next, note) };
+  return next;
 }

@@ -17,12 +17,30 @@ interface CombatPanelProps {
   onAttack: (enemyId: number) => void;
 }
 
+/** One line of extra state for the Phase 4 enemies: the boss's HP and phase, the Guardian's stance. */
+function enemyNote(state: GameState, enemy: (typeof state.enemies)[number]): string | null {
+  if (enemy.kind === 'overseer' && state.boss !== null && state.boss.enemyId === enemy.id) {
+    const shielded = state.enemies.some((other) => other.summoned);
+    return (
+      `HP ${enemy.hp}/${enemy.maxHp} · 第${state.boss.phase}階段` +
+      (state.boss.dormant ? ' · 休眠' : '') +
+      (shielded ? ' · 召喚物護盾' : '')
+    );
+  }
+  if (enemy.kind === 'guardian' && enemy.guard?.active === true) return '防禦姿態（受到的傷害降為 1）';
+  return null;
+}
+
 /** Every living enemy on the floor, nearest first, with a button to strike the ones in reach. */
 export function CombatPanel({ state, onAttack }: CombatPanelProps) {
   const rows = state.enemies
     .map((enemy) => ({ enemy, distance: manhattan(state.player.position, enemy.position) }))
     .sort((a, b) => a.distance - b.distance || a.enemy.id - b.enemy.id);
-  const canStrike = state.status === 'playing' && state.player.attacksLeft > 0 && state.player.skillOffer === null;
+  const canStrike =
+    state.status === 'playing' &&
+    state.player.attacksLeft > 0 &&
+    state.player.skillOffer === null &&
+    state.pendingEvent === null;
 
   return (
     <section className="rounded border border-cyan-900/60 bg-slate-950/80 p-3" aria-label="敵人資訊">
@@ -35,6 +53,7 @@ export function CombatPanel({ state, onAttack }: CombatPanelProps) {
         <ul className="max-h-36 space-y-2 overflow-y-auto pr-1">
           {rows.map(({ enemy, distance }) => {
             const inRange = enemyIsInRange(state, enemy);
+            const note = enemyNote(state, enemy);
             return (
               <li key={enemy.id} className="text-xs" data-testid={`enemy-${enemy.id}`}>
                 <div className="flex items-center gap-2">
@@ -72,6 +91,7 @@ export function CombatPanel({ state, onAttack }: CombatPanelProps) {
                 >
                   <div className="h-1.5 rounded bg-rose-500" style={{ width: `${(enemy.hp / enemy.maxHp) * 100}%` }} />
                 </div>
+                {note !== null && <p className="mt-1 text-[11px] text-rose-200/90">{note}</p>}
               </li>
             );
           })}

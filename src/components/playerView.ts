@@ -1,4 +1,4 @@
-import type { LostReason } from '../core/GameState';
+import type { GameState, LostReason } from '../core/GameState';
 import type { PlayerState } from '../entities/Player';
 import { effectiveStats } from '../systems/StatsSystem';
 
@@ -72,4 +72,9 @@ export function defeatTitle(reason: LostReason | null): string {
   if (reason === 'suffocation') return '你窒息了';
   if (reason === 'event') return '你在事件中喪命了';
   return '你被擊倒了';
+}
+
+/** What the victory card shows (docs/PHASE4_PLAN.md 6): the run just ended. */
+export function winSummary(state: GameState): { turn: number; seed: string; level: number } {
+  return { turn: state.turn, seed: state.seed, level: state.player.stats.level };
 }

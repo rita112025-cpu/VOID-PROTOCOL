@@ -11,6 +11,7 @@ import { effectiveStats } from '../systems/StatsSystem';
 import { getRoom, getTile, isPassable, roomAt, roomCenter } from '../world/GameMap';
 import { spawnEnemies } from '../world/EnemySpawner';
 import { placeEvents } from '../world/EventSpawner';
+import { addFloorBoss, maybeSpawnDeferredBoss } from '../world/BossSpawner';
 import { addFloorGuardian } from '../world/GuardianSpawner';
 import { spawnLoot } from '../world/LootSpawner';
 import { generateMap } from '../world/MapGenerator';
@@ -76,7 +77,8 @@ export function startRun(seed: string, maxFloors: number = DEFAULT_MAX_FLOORS): 
   // Events too have their own stream; createNewGame stays a floor without them.
   const events = placeEvents(seed, base.floor, base.map);
   // The Guardian comes after the ordinary enemies; createNewGame stays a floor without one.
-  return addFloorGuardian({ ...base, enemies, nextEnemyId, groundItems, nextItemId, events });
+  // The Boss comes last (docs/PHASE4_PLAN.md 4.1): dormant in the boss room's centre.
+  return addFloorBoss(addFloorGuardian({ ...base, enemies, nextEnemyId, groundItems, nextItemId, events }));
 }
 
 /** Pure reducer: never mutates `state`, returns the next state. */
@@ -198,17 +200,20 @@ function endTurn(state: GameState): GameState {
   // Survival upkeep (oxygen, suffocation, energy, effects); suffocation can end the run on this turn.
   const upkept = survivalTick(afterEnemies);
   if (upkept.status !== 'playing') return upkept;
-  const effective = effectiveStats(upkept.player);
+  // A v3 save's deferred boss appears now (after survival, before the turn
+  // advances), when the player stands in the boss room (docs/PHASE4_PLAN.md 4.1).
+  const spawned = maybeSpawnDeferredBoss(upkept);
+  const effective = effectiveStats(spawned.player);
   const next: GameState = {
-    ...upkept,
-    turn: upkept.turn + 1,
+    ...spawned,
+    turn: spawned.turn + 1,
     player: {
-      ...upkept.player,
+      ...spawned.player,
       movesLeft: effective.movement,
       attacksLeft: effective.attacksPerTurn,
       itemUsesLeft: ITEM_USES_PER_TURN,
     },
   };
-  const onExit = getTile(upkept.map, upkept.player.position) === 'exit';
-  return onExit && upkept.floorBossDefeated ? reachExit(next) : next;
+  const onExit = getTile(spawned.map, spawned.player.position) === 'exit';
+  return onExit && spawned.floorBossDefeated ? reachExit(next) : next;
 }
