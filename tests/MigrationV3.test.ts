@@ -37,6 +37,8 @@ const v1Envelope = JSON.parse(saveV1Raw) as Envelope;
 
 const PHASE3_PLAYER_FIELDS = ['equipment', 'inventory', 'skills', 'skillPicks', 'skillOffer', 'effects', 'itemUsesLeft'];
 const PHASE3_STATE_FIELDS = ['groundItems', 'nextItemId', 'lostReason'];
+// Phase 4 (docs/PHASE4_PLAN.md section 11 item 3): a v2 save now also passes v3 → v4, which adds these.
+const PHASE4_STATE_FIELDS = ['events', 'pendingEvent', 'boss', 'bossEncounter'];
 
 /** The recorded v2 save with the run turned into a lost one: only status and hp are changed. */
 function lostV2Raw(): string {
@@ -47,8 +49,9 @@ function lostV2Raw(): string {
 }
 
 describe('v2 → v3 migration of the recorded fixture', () => {
-  it('the save version is 3 and a v2 file is older than it', () => {
-    expect(SAVE_VERSION).toBe(3);
+  // Requirement change (Phase 4, section 11 item 3): the save format is now version 4. Was: 'is 3' / toBe(3).
+  it('the save version is 4 and a v2 file is older than it', () => {
+    expect(SAVE_VERSION).toBe(4);
     expect(v2Envelope.version).toBe(2);
   });
 
@@ -76,6 +79,10 @@ describe('v2 → v3 migration of the recorded fixture', () => {
     if (parsed.kind !== 'ok') throw new Error('fixture must load');
     const rest: Record<string, unknown> = { ...parsed.state };
     for (const key of PHASE3_STATE_FIELDS) delete rest[key];
+    // Requirement change (Phase 4, section 11 item 3): also strips the Phase 4 fields and each enemy's
+    // `summoned` (all false after the migration); every other field must still equal the v2 file.
+    for (const key of PHASE4_STATE_FIELDS) delete rest[key];
+    rest.enemies = parsed.state.enemies.map(({ summoned: _summoned, ...enemy }) => enemy);
     const player: Record<string, unknown> = { ...parsed.state.player };
     for (const key of PHASE3_PLAYER_FIELDS) delete player[key];
     expect({ ...rest, player }).toEqual(v2Envelope.state);
@@ -120,7 +127,8 @@ describe('v2 → v3 migration and backups', () => {
     expect(storage.data).toEqual(before);
   });
 
-  it('backs up the original v2 text verbatim before its first overwrite, then writes version 3', () => {
+  // Requirement change (Phase 4, section 11 item 3): the overwrite is written as version 4. Was: 'version 3' / toBe(3).
+  it('backs up the original v2 text verbatim before its first overwrite, then writes version 4', () => {
     const { storage, saves } = setup();
     storage.data.set(slotKey('auto'), saveV2Raw);
     const loaded = saves.load('auto');
@@ -130,7 +138,7 @@ describe('v2 → v3 migration and backups', () => {
     expect(result.ok && result.backupReason).toBe('migrated');
     expect(storage.backups()).toHaveLength(1);
     expect(storage.data.get((result as { backupKey: string }).backupKey)).toBe(saveV2Raw);
-    expect(JSON.parse(storage.data.get(slotKey('auto'))!).version).toBe(3);
+    expect(JSON.parse(storage.data.get(slotKey('auto'))!).version).toBe(4);
 
     // A second save finds a current save and adds no backup.
     expect(saves.save('auto', loaded.state)).toEqual({ ok: true, backupKey: null });
@@ -187,7 +195,8 @@ describe('v1 → v2 → v3 chain', () => {
     const result = saves.save('manual', loaded.state);
     expect(result.ok && result.backupReason).toBe('migrated');
     expect(storage.data.get((result as { backupKey: string }).backupKey)).toBe(saveV1Raw);
-    expect(JSON.parse(storage.data.get(slotKey('manual'))!).version).toBe(3);
+    // Requirement change (Phase 4, section 11 item 3): the current format is version 4. Was: toBe(3).
+    expect(JSON.parse(storage.data.get(slotKey('manual'))!).version).toBe(4);
     expect(v1Envelope.version).toBe(1);
   });
 

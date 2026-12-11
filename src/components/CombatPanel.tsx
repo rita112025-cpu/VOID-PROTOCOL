@@ -1,7 +1,7 @@
 import { enemyIsInRange } from '../combat/targeting';
 import type { GameState } from '../core/GameState';
 import { manhattan } from '../core/geometry';
-import { ENEMY_DEFS } from '../data/enemies';
+import { enemyDef } from '../data/enemies';
 import type { EnemyAiState } from '../entities/Enemy';
 import { ENEMY_COLOR, ENEMY_LETTER } from '../rendering/MapRenderer';
 
@@ -45,7 +45,7 @@ export function CombatPanel({ state, onAttack }: CombatPanelProps) {
                   >
                     {ENEMY_LETTER[enemy.kind]}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-slate-200">{ENEMY_DEFS[enemy.kind].name}</span>
+                  <span className="min-w-0 flex-1 truncate text-slate-200">{enemyDef(enemy.kind).name}</span>
                   <span className={STATE_CLASS[enemy.aiState]}>{STATE_LABEL[enemy.aiState]}</span>
                   <span className="font-mono text-slate-500">距 {distance}</span>
                   {inRange && (
@@ -65,7 +65,7 @@ export function CombatPanel({ state, onAttack }: CombatPanelProps) {
                 <div
                   className="mt-1 h-1.5 rounded bg-slate-800"
                   role="meter"
-                  aria-label={`${ENEMY_DEFS[enemy.kind].name} HP`}
+                  aria-label={`${enemyDef(enemy.kind).name} HP`}
                   aria-valuenow={enemy.hp}
                   aria-valuemin={0}
                   aria-valuemax={enemy.maxHp}

@@ -7,7 +7,7 @@ import { DIRECTIONS } from '../src/core/geometry';
 import { effectiveStats } from '../src/systems/StatsSystem';
 import { SKILL_DEFS } from '../src/data/skills';
 import { progressAfter } from './helpers/experience';
-import { ENEMY_DEFS } from '../src/data/enemies';
+import { enemyDef } from '../src/data/enemies';
 import { SPEC_SEEDS } from './fixtures/seeds';
 
 /**
@@ -36,7 +36,8 @@ describe('a player with no equipment plays as in Phase 2 (seeds 1..100)', () => 
           const target = before.enemies.find((e) => e.id === targetId)!;
           const after = state.enemies.find((e) => e.id === targetId);
           attacksChecked += 1;
-          if (after === undefined) xpEarned += ENEMY_DEFS[target.kind].xpReward;
+          // Phase 4: enemyDef covers the special kinds too (same rows for the ordinary ones); type-only change.
+          if (after === undefined) xpEarned += enemyDef(target.kind).xpReward;
           const dealt = target.hp - (after?.hp ?? 0);
           expect(dealt, `${seed} step ${i}`).toBe(Math.min(target.hp, calculateDamage(before.player.stats.attack, target.defense)));
         }

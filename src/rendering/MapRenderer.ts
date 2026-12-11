@@ -1,20 +1,30 @@
 import { enemyIsInRange } from '../combat/targeting';
 import type { GameState } from '../core/GameState';
 import { groundItemMarks, type GroundMark, type MarkCategory } from './groundItemMarks';
-import type { EnemyKind } from '../data/enemies';
+import type { AnyEnemyKind } from '../data/enemies';
 import type { Enemy, EnemyAiState } from '../entities/Enemy';
 import { roomAt, type RoomType } from '../world/GameMap';
 
 export const TILE_SIZE = 20;
 
 /** One letter per kind, so enemies can be told apart without relying on colour. */
-export const ENEMY_LETTER: Readonly<Record<EnemyKind, string>> = { drone: 'D', robot: 'R', mutant: 'M', hunter: 'H' };
+export const ENEMY_LETTER: Readonly<Record<AnyEnemyKind, string>> = {
+  drone: 'D',
+  robot: 'R',
+  mutant: 'M',
+  hunter: 'H',
+  guardian: 'G',
+  overseer: 'O',
+};
 
-export const ENEMY_COLOR: Readonly<Record<EnemyKind, string>> = {
+export const ENEMY_COLOR: Readonly<Record<AnyEnemyKind, string>> = {
   drone: '#e879f9',
   robot: '#fb7185',
   mutant: '#a3e635',
   hunter: '#fb923c',
+  // Provisional colours; the final look of the Phase 4 enemies comes with the screens (step 5).
+  guardian: '#facc15',
+  overseer: '#f43f5e',
 };
 
 /** Outline colour by what the enemy is doing. */
@@ -125,8 +135,8 @@ export function drawGame(ctx: CanvasRenderingContext2D, state: GameState): void 
   }
 }
 
-/** Body outline per kind: Drone diamond, Robot square, Mutant triangle, Hunter circle. */
-function traceBody(ctx: CanvasRenderingContext2D, kind: EnemyKind, cx: number, cy: number, r: number): void {
+/** Body outline per kind: Drone diamond, Robot square, Mutant triangle, anything else (Hunter for now) a circle. */
+function traceBody(ctx: CanvasRenderingContext2D, kind: AnyEnemyKind, cx: number, cy: number, r: number): void {
   ctx.beginPath();
   if (kind === 'drone') {
     ctx.moveTo(cx, cy - r);

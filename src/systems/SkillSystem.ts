@@ -1,9 +1,9 @@
-import { alertEnemy, defeatEnemy } from '../combat/CombatEngine';
+import { GUARDED_NOTE, alertEnemy, damageToEnemy, defeatEnemy } from '../combat/CombatEngine';
 import { calculateDamage, applyDamage } from '../combat/DamageCalculator';
 import { reachProblem } from '../combat/targeting';
 import { appendLog, type GameState } from '../core/GameState';
 import { manhattan } from '../core/geometry';
-import { ENEMY_DEFS } from '../data/enemies';
+import { enemyDef } from '../data/enemies';
 import { SKILL_DEFS, type SkillId } from '../data/skills';
 import type { Enemy } from '../entities/Enemy';
 import type { LearnedSkill, PlayerState } from '../entities/Player';
@@ -63,14 +63,16 @@ function spend(player: PlayerState, energy: number, attacks: number, items: numb
 
 /** One skill hit on `target`: damage, then either a defeat (with its note) or an alerted survivor. */
 function strike(state: GameState, target: Enemy, attack: number, multiplier: number): { state: GameState; text: string } {
-  const name = ENEMY_DEFS[target.kind].name;
-  const damage = calculateDamage(attack * multiplier, target.defense);
+  const name = enemyDef(target.kind).name;
+  // A Guardian in its stance takes GUARDED_DAMAGE from each hit; every other target is hit as before.
+  const guard = target.guard?.active === true ? GUARDED_NOTE : '';
+  const damage = damageToEnemy(target, calculateDamage(attack * multiplier, target.defense));
   const hp = applyDamage(target.hp, damage);
   if (hp === 0) {
     const { state: next, note } = defeatEnemy(state, target);
-    return { state: next, text: `${name} 受到 ${damage} 點傷害，被擊敗了！${note}` };
+    return { state: next, text: `${name} 受到 ${damage} 點傷害${guard}，被擊敗了！${note}` };
   }
-  return { state: alertEnemy(state, target, hp), text: `${name} 受到 ${damage} 點傷害（剩餘 HP ${hp}/${target.maxHp}）。` };
+  return { state: alertEnemy(state, target, hp), text: `${name} 受到 ${damage} 點傷害${guard}（剩餘 HP ${hp}/${target.maxHp}）。` };
 }
 
 /**

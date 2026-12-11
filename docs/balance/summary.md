@@ -4,11 +4,11 @@ Seeds 1..200, floor 1, step 6b numbers. "Reached" = walked into the exit room (t
 
 ## Bots
 
-| bot | runs | reached exit room | lost to enemy | suffocated | stuck | turn limit | turns median / p90 | oxygen on arrival median / p10 | HP on arrival median | final levels | kills per run |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| explorer | 200 | 83% | 17% | 0% | 0% | 0% | 11 / 17 | 49 / 43 | 22 | 1:109 2:82 3:9 | 1.06 |
-| looter | 200 | 92% | 8% | 0% | 0% | 0% | 19 / 29 | 43 / 34 | 25 | 1:44 2:122 3:33 4:1 | 1.95 |
-| fighter | 200 | 52.5% | 47.5% | 0% | 0% | 0% | 17 / 29 | 39 / 27 | 16 | 1:31 2:90 3:79 | 2.89 |
+| bot | runs | reached exit room | lost to enemy | suffocated | lost to event | stuck | turn limit | turns median / p90 | oxygen on arrival median / p10 | HP on arrival median | final levels | kills per run |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| explorer | 200 | 82.5% | 17.5% | 0% | 0% | 0% | 0% | 11 / 17 | 48 / 42 | 22 | 1:110 2:81 3:9 | 1.06 |
+| looter | 200 | 90% | 10% | 0% | 0% | 0% | 0% | 19 / 30 | 43 / 34 | 25 | 1:37 2:113 3:48 4:2 | 2.02 |
+| fighter | 200 | 19% | 81% | 0% | 0% | 0% | 0% | 18 / 28 | 40 / 31 | 14 | 1:32 2:95 3:72 4:1 | 2.77 |
 
 ## Weapons
 
@@ -16,31 +16,46 @@ Fighter equipped from the start; median over the armed cases: 13.
 
 | weapon | floors cleared | clear turn median | vs. median of weapons | lost to enemy |
 |---|---|---|---|---|
-| (bare hands) | 105 | 16 | - | 95 |
-| plasma-pistol | 165 | 15 | 15% | 34 |
+| (bare hands) | 102 | 16 | - | 98 |
+| plasma-pistol | 164 | 15 | 15% | 35 |
 | assault-rifle | 195 | 13 | 0% | 4 |
 | energy-blade | 182 | 14 | 8% | 17 |
-| railgun | 161 | 11 | -15% | 36 |
+| railgun | 149 | 10 | -23% | 48 |
+
+## Elite Guardian
+
+Report only (no assertion; input for step 6). Bots as in the Bots table; weapons = the Fighter equipped from the start on the real floor.
+
+| bot or weapon | runs | Guardian defeated | turn of the kill, median | lost to the Guardian |
+|---|---|---|---|---|
+| explorer | 200 | 0% | - | 0.5% |
+| looter | 200 | 6% | 20 | 2% |
+| fighter | 200 | 4% | 20 | 33.5% |
+| fighter + (bare hands) | 200 | 4% | 20 | 33.5% |
+| fighter + plasma-pistol | 200 | 33.5% | 20 | 23% |
+| fighter + assault-rifle | 200 | 46.5% | 20 | 18.5% |
+| fighter + energy-blade | 200 | 47.5% | 18 | 15.5% |
+| fighter + railgun | 200 | 32% | 14 | 19.5% |
 
 ## Items the Looter picked up
 
 | item (Looter pickups) | total | per run |
 |---|---|---|
-| oxygen-canister | 305 | 1.52 |
+| oxygen-canister | 304 | 1.52 |
 | medkit | 138 | 0.69 |
 | energy-cell | 83 | 0.41 |
 | energy-blade | 67 | 0.34 |
-| plasma-pistol | 52 | 0.26 |
+| plasma-pistol | 53 | 0.27 |
 | assault-rifle | 52 | 0.26 |
 | railgun | 47 | 0.23 |
+| oxygen-efficiency | 12 | 0.06 |
+| heavy-armor | 12 | 0.06 |
 | rebreather | 11 | 0.06 |
-| oxygen-efficiency | 10 | 0.05 |
-| energy-shield | 9 | 0.04 |
-| heavy-armor | 9 | 0.04 |
-| energy-recovery | 7 | 0.04 |
-| light-armor | 5 | 0.03 |
-| damage-boost | 5 | 0.03 |
-| critical-chance | 5 | 0.03 |
+| energy-shield | 10 | 0.05 |
+| energy-recovery | 8 | 0.04 |
+| damage-boost | 7 | 0.04 |
+| light-armor | 6 | 0.03 |
+| critical-chance | 6 | 0.03 |
 
 ## Unfinished runs (bot problems, not balance)
 
@@ -50,15 +65,15 @@ None.
 
 | seed | turn | level | kills | weapon | Medkits left | last hit by | enemies left |
 |---|---|---|---|---|---|---|---|
-| 1 | 13 | 2 | 1 | - | 0 | Hunter | 3 |
-| 2 | 8 | 2 | 1 | - | 0 | Hunter | 3 |
-| 5 | 19 | 3 | 4 | railgun | 0 | Security Drone | 1 |
-| 6 | 14 | 2 | 1 | - | 0 | Hunter | 3 |
-| 7 | 7 | 1 | 1 | - | 0 | Combat Robot | 4 |
-| 10 | 13 | 2 | 3 | - | 0 | Combat Robot | 1 |
-| 11 | 15 | 2 | 3 | plasma-pistol | 0 | Combat Robot | 1 |
-| 13 | 10 | 1 | 0 | - | 0 | Combat Robot | 4 |
-| 14 | 20 | 2 | 3 | - | 0 | Combat Robot | 1 |
-| 16 | 15 | 2 | 2 | - | 0 | Hunter | 3 |
-| 19 | 18 | 2 | 3 | - | 0 | Combat Robot | 3 |
-| 21 | 18 | 2 | 3 | - | 0 | Hunter | 3 |
+| 1 | 13 | 2 | 1 | - | 0 | Hunter | 4 |
+| 2 | 8 | 2 | 1 | - | 0 | Hunter | 4 |
+| 5 | 19 | 3 | 4 | railgun | 0 | Security Drone | 2 |
+| 6 | 14 | 2 | 1 | - | 0 | Hunter | 4 |
+| 7 | 7 | 1 | 1 | - | 0 | Combat Robot | 5 |
+| 8 | 20 | 2 | 3 | - | 0 | Elite Guardian | 1 |
+| 9 | 27 | 2 | 2 | - | 0 | Elite Guardian | 1 |
+| 10 | 13 | 2 | 3 | - | 0 | Combat Robot | 2 |
+| 11 | 15 | 2 | 3 | plasma-pistol | 0 | Combat Robot | 2 |
+| 13 | 10 | 1 | 0 | - | 0 | Combat Robot | 5 |
+| 14 | 20 | 2 | 3 | - | 0 | Combat Robot | 2 |
+| 16 | 15 | 2 | 2 | - | 0 | Hunter | 4 |

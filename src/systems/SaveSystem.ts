@@ -8,7 +8,7 @@ export { MIGRATIONS, type Migration };
  * Version 2 (Phase 2) added enemies; version 3 (Phase 3) added equipment, items,
  * skills and ground items. Older saves are upgraded by `migrations.ts`.
  */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export type SaveSlot = 'auto' | 'manual';
 

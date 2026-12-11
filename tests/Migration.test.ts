@@ -42,8 +42,9 @@ const v1Envelope = JSON.parse(saveV1Raw) as { version: number; savedAt: number; 
 
 describe('save format version', () => {
   // Requirement change (Phase 3, docs/PHASE3_PLAN.md section 16 item 2): the save format is now version 3. Was: toBe(2).
-  it('is 3, and the recorded fixture is a version-1 save', () => {
-    expect(SAVE_VERSION).toBe(3);
+  // Requirement change (Phase 4, docs/PHASE4_PLAN.md section 11 item 3): now version 4. Was: 'is 3' / toBe(3).
+  it('is 4, and the recorded fixture is a version-1 save', () => {
+    expect(SAVE_VERSION).toBe(4);
     expect(v1Envelope.version).toBe(1);
   });
 });
@@ -66,7 +67,20 @@ describe('v1 → v2 migration of the recorded fixture', () => {
     // Requirement change (Phase 3, section 16 item 2): the comparison now also strips the Phase 3 fields
     // (groundItems, nextItemId, lostReason; player equipment, inventory, skills, skillPicks, skillOffer,
     // effects, itemUsesLeft). It still checks that every other field equals the v1 file.
-    const { enemies: _enemies, nextEnemyId: _next, groundItems: _g, nextItemId: _ni, lostReason: _lr, ...rest } = loaded.state;
+    // Requirement change (Phase 4, section 11 item 3): also strips the Phase 4 fields (events, pendingEvent,
+    // boss, bossEncounter); the enemy list is empty, so there is no enemy `summoned` to strip.
+    const {
+      enemies: _enemies,
+      nextEnemyId: _next,
+      groundItems: _g,
+      nextItemId: _ni,
+      lostReason: _lr,
+      events: _ev,
+      pendingEvent: _pe,
+      boss: _bo,
+      bossEncounter: _be,
+      ...rest
+    } = loaded.state;
     const {
       attacksLeft: _attacks,
       equipment: _eq,
@@ -104,7 +118,8 @@ describe('v1 → v2 migration of the recorded fixture', () => {
     expect(storage.backups()).toHaveLength(1);
     expect(storage.data.get(result.backupKey!)).toBe(saveV1Raw);
     // Requirement change (Phase 3): the overwritten slot is written in the current format, version 3. Was: toBe(2).
-    expect(JSON.parse(storage.data.get(slotKey('auto'))!).version).toBe(3);
+    // Requirement change (Phase 4, section 11 item 3): the current format is version 4. Was: toBe(3).
+    expect(JSON.parse(storage.data.get(slotKey('auto'))!).version).toBe(4);
   });
 
   it('does not back up again once the slot holds a current-version save', () => {

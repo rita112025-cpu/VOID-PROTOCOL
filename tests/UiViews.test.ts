@@ -67,6 +67,10 @@ describe('Game Over title by what ended the run (D16)', () => {
     expect(defeatTitle('enemy')).toBe('你被擊倒了');
     expect(defeatTitle(null)).toBe('你被擊倒了');
   });
+
+  it('a death in an event has its own title (Phase 4, 13.1)', () => {
+    expect(defeatTitle('event')).toBe('你在事件中喪命了');
+  });
 });
 
 describe('the reason a button shows is exactly what the engine says', () => {

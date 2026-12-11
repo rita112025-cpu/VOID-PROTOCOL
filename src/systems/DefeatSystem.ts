@@ -3,6 +3,7 @@ import { appendLog, type GameState, type LostReason } from '../core/GameState';
 const DEFEAT_MESSAGES: Readonly<Record<LostReason, string>> = {
   enemy: '你被擊倒了……',
   suffocation: '你窒息了……',
+  event: '你在事件中喪命了……',
 };
 
 /**

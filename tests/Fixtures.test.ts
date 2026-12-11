@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import saveV1Raw from './fixtures/save-v1.json?raw';
 import saveV2Raw from './fixtures/save-v2.json?raw';
+import saveV3Raw from './fixtures/save-v3.json?raw';
 
 /**
  * Guards the recorded v1 save. Migration tests compare backups against this
@@ -83,5 +84,66 @@ describe('tests/fixtures/save-v2.json integrity', () => {
     expect(hunter.aiState).toBe('chase');
     expect(hunter.lastSeen).not.toBeNull();
     expect(hunter.hp).toBeLessThan(hunter.maxHp);
+  });
+});
+
+/**
+ * Same guard for the recorded version-3 save (Phase 4 step 0): the v3 → v4
+ * migration tests will compare backups against this exact text, so it must never
+ * be reformatted or re-saved. Recorded from the unchanged Phase 3 code (4b2ec77).
+ */
+const SAVE_V3_BYTES = 14861;
+const SAVE_V3_SHA256 = '11f91da84ac541b4420129ac3b916b717f61ca8bf6f64ef5d4197c74499f519c';
+
+describe('tests/fixtures/save-v3.json integrity', () => {
+  it('is byte-for-byte the recorded file', async () => {
+    expect(new TextEncoder().encode(saveV3Raw).length).toBe(SAVE_V3_BYTES);
+    expect((await sha256Hex(saveV3Raw)).toLowerCase()).toBe(SAVE_V3_SHA256);
+  });
+
+  it('has no trailing newline and is a version-3 envelope with Phase 3 fields but none of Phase 4', () => {
+    expect(saveV3Raw.endsWith('\n')).toBe(false);
+    const parsed = JSON.parse(saveV3Raw) as {
+      version: number;
+      state: Record<string, unknown> & { player: Record<string, unknown> };
+    };
+    expect(parsed.version).toBe(3);
+    for (const phase3 of ['groundItems', 'nextItemId', 'lostReason']) {
+      expect(parsed.state, phase3).toHaveProperty(phase3);
+    }
+    for (const phase3 of ['equipment', 'inventory', 'skills', 'skillPicks', 'skillOffer', 'effects', 'itemUsesLeft']) {
+      expect(parsed.state.player, phase3).toHaveProperty(phase3);
+    }
+    for (const phase4 of ['events', 'pendingEvent', 'boss', 'bossEncounter']) {
+      expect(parsed.state, phase4).not.toHaveProperty(phase4);
+    }
+  });
+
+  it('records equipment, inventory, a learned skill, ground items and a pending skill offer', () => {
+    const { state } = JSON.parse(saveV3Raw) as {
+      state: {
+        status: string;
+        floorBossDefeated: boolean;
+        groundItems: unknown[];
+        enemies: Array<{ summoned?: unknown }>;
+        player: {
+          equipment: { weapon: string | null; armor: string | null };
+          inventory: unknown[];
+          skills: unknown[];
+          skillPicks: number;
+          skillOffer: string[] | null;
+        };
+      };
+    };
+    expect(state.status).toBe('playing');
+    expect(state.floorBossDefeated).toBe(false);
+    expect(state.player.equipment.weapon).not.toBeNull();
+    expect(state.player.equipment.armor).not.toBeNull();
+    expect(state.player.inventory.length).toBeGreaterThan(0);
+    expect(state.player.skills.length).toBeGreaterThan(0);
+    expect(state.player.skillPicks).toBeGreaterThanOrEqual(1);
+    expect(state.player.skillOffer?.length).toBeGreaterThan(0);
+    expect(state.groundItems.length).toBeGreaterThan(0);
+    for (const enemy of state.enemies) expect(enemy).not.toHaveProperty('summoned');
   });
 });

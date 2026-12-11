@@ -104,7 +104,8 @@ describe('spawnEnemies on generated maps (seeds 1..100, floor 1)', () => {
     const counts: Record<SpawnableKind, number> = { drone: 0, robot: 0, mutant: 0 };
     for (const { result } of cases) {
       for (const enemy of result.enemies) {
-        if (enemy.kind !== 'hunter') counts[enemy.kind] += 1;
+        // Phase 4: Enemy.kind also allows the special kinds, which the spawner never draws; type-only cast.
+        if (enemy.kind !== 'hunter') counts[enemy.kind as SpawnableKind] += 1;
       }
     }
     for (const kind of Object.keys(SPAWN_WEIGHTS) as SpawnableKind[]) {

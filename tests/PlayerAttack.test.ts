@@ -5,7 +5,7 @@ import type { GameState } from '../src/core/GameState';
 import { DIRECTIONS, step, type Direction } from '../src/core/geometry';
 import { hasGameplayChange } from '../src/core/stateChange';
 import { MAX_LEVEL, XP_TO_NEXT } from '../src/data/balance';
-import { ENEMY_DEFS } from '../src/data/enemies';
+import { ENEMY_DEFS, enemyDef } from '../src/data/enemies';
 import { createEnemy, type Enemy } from '../src/entities/Enemy';
 import { ATTACKS_PER_TURN } from '../src/entities/Player';
 import { validateGameState } from '../src/systems/SaveSchema';
@@ -187,7 +187,8 @@ describe('player attack: a kill', () => {
   it('grants the enemy xp reward and levels up exactly when it crosses the threshold (Phase 3)', () => {
     const state = dying();
     const next = applyAction(state, attack(2));
-    const reward = ENEMY_DEFS[state.enemies.find((e) => e.id === 2)!.kind].xpReward;
+    // Phase 4: enemyDef covers the special kinds too (same rows for the ordinary ones); type-only change.
+    const reward = enemyDef(state.enemies.find((e) => e.id === 2)!.kind).xpReward;
     let level = state.player.stats.level;
     let experience = state.player.stats.experience + reward;
     while (level < MAX_LEVEL && experience >= XP_TO_NEXT[level - 1]!) {

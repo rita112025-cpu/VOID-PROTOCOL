@@ -59,8 +59,32 @@ export const migrateV2ToV3: Migration = (state) => {
   };
 };
 
+/**
+ * v3 → v4 (Phase 4): adds the floor's events, the pending event, the boss and
+ * where the boss fight stands, and marks every enemy as not summoned. A v3 floor
+ * gets no events and no Guardian (docs/PHASE4_PLAN.md 7.2, like v2 floors got no
+ * items); its boss is spawned later ('pending') unless it is already beaten.
+ * Never mutates its input; throws on a shape it cannot upgrade.
+ */
+export const migrateV3ToV4: Migration = (state) => {
+  if (!isRecord(state)) throw new TypeError('v3 state is not an object');
+  if (!isRecord(state.player)) throw new TypeError('v3 state.player is not an object');
+  const enemies = Array.isArray(state.enemies)
+    ? state.enemies.map((enemy: unknown) => (isRecord(enemy) ? { ...enemy, summoned: false } : enemy))
+    : state.enemies;
+  return {
+    ...state,
+    enemies,
+    events: [],
+    pendingEvent: null,
+    boss: null,
+    bossEncounter: state.floorBossDefeated === true ? 'defeated' : 'pending',
+  };
+};
+
 /** migrations[n] upgrades v(n) → v(n+1). */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: migrateV1ToV2,
   2: migrateV2ToV3,
+  3: migrateV3ToV4,
 };

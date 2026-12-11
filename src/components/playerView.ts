@@ -69,5 +69,7 @@ export function activeEffects(player: PlayerState): Array<{ label: string; turns
 
 /** The title of the Game Over card, by what ended the run (D16). */
 export function defeatTitle(reason: LostReason | null): string {
-  return reason === 'suffocation' ? '你窒息了' : '你被擊倒了';
+  if (reason === 'suffocation') return '你窒息了';
+  if (reason === 'event') return '你在事件中喪命了';
+  return '你被擊倒了';
 }

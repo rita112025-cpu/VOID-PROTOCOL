@@ -37,6 +37,33 @@ export const ENEMY_DEFS: Readonly<Record<EnemyKind, EnemyDef>> = {
   hunter: { name: 'Hunter', hp: 12, attack: 6, defense: 1, speed: 3, range: 1, cooldown: 0, senseMode: 'path', senseRange: 20, xpReward: 10 },
 };
 
+/**
+ * Phase 4 special enemies. Kept in their own table so the four ordinary kinds
+ * and their stats (D13) stay exactly as they are; they are never drawn by the
+ * spawner. Starting values, tuned by the balance process (docs/PHASE4_PLAN.md 3.2, 4.1).
+ */
+export type SpecialKind = 'guardian' | 'overseer';
+export const SPECIAL_ENEMY_KINDS: readonly SpecialKind[] = ['guardian', 'overseer'];
+
+/** Every kind a living enemy can have. */
+export type AnyEnemyKind = EnemyKind | SpecialKind;
+
+export const SPECIAL_ENEMY_DEFS: Readonly<Record<SpecialKind, EnemyDef>> = {
+  guardian: { name: 'Elite Guardian', hp: 30, attack: 7, defense: 3, speed: 2, range: 1, cooldown: 0, senseMode: 'sight', senseRange: 6, xpReward: 20 },
+  // The boss never moves and has its own phase rules (step 4); speed and range 0 keep it out of the
+  // ordinary chase-and-strike logic, `attack` is the phase 1 shot.
+  overseer: { name: 'CORE OVERSEER', hp: 90, attack: 8, defense: 3, speed: 0, range: 0, cooldown: 0, senseMode: 'sight', senseRange: 8, xpReward: 0 },
+};
+
+export function isSpecialKind(kind: unknown): kind is SpecialKind {
+  return typeof kind === 'string' && (SPECIAL_ENEMY_KINDS as readonly string[]).includes(kind);
+}
+
+/** The stat row of any enemy kind, ordinary or special. */
+export function enemyDef(kind: AnyEnemyKind): EnemyDef {
+  return isSpecialKind(kind) ? SPECIAL_ENEMY_DEFS[kind] : ENEMY_DEFS[kind];
+}
+
 /** Enemy phases a searching enemy waits on its last-seen tile before giving up. */
 export const SEARCH_TURNS = 3;
 

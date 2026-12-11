@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyAction, createNewGame, startRun } from '../src/core/GameEngine';
 import type { GameState } from '../src/core/GameState';
 import { DIRECTIONS, step, type Direction, type Position } from '../src/core/geometry';
+import { isSpecialKind } from '../src/data/enemies';
 import { validateGameState } from '../src/systems/SaveSchema';
 import { createSaveSystem, type StorageLike } from '../src/systems/SaveSystem';
 import { getRoom, roomCenter } from '../src/world/GameMap';
@@ -31,7 +32,9 @@ describe('startRun', () => {
       // Requirement change (Phase 3 step 4, docs/PHASE3_PLAN.md section 16 item 3): startRun now also places the supply
       // room items, so clearing the items too (groundItems, nextItemId) must still give createNewGame.
       // Was: { ...run, enemies: [], nextEnemyId: 1 }.
-      expect({ ...run, enemies: [], nextEnemyId: 1, groundItems: [], nextItemId: 1 }, `seed ${seed}`).toEqual(createNewGame(seed));
+      // Requirement change (Phase 4 step 2, docs/PHASE4_PLAN.md section 11 item 2): startRun now also places the
+      // floor's events, so `events` is cleared too. Was: { ...run, enemies: [], nextEnemyId: 1, groundItems: [], nextItemId: 1 }.
+      expect({ ...run, enemies: [], nextEnemyId: 1, groundItems: [], nextItemId: 1, events: [] }, `seed ${seed}`).toEqual(createNewGame(seed));
     }
   });
 
@@ -42,7 +45,9 @@ describe('startRun', () => {
   it('places the enemies exactly as spawnEnemies does for floor 1', () => {
     const run = startRun('direct');
     const base = createNewGame('direct');
-    expect(run.enemies).toEqual(spawnEnemies('direct', 1, base.map, base.player.position).enemies);
+    // Phase 4 step 3 (docs/PHASE4_PLAN.md section 11 item 1): startRun also places the Elite Guardian after the
+    // ordinary enemies, so only the ordinary ones are compared. Was: expect(run.enemies).toEqual(...).
+    expect(run.enemies.filter((e) => !isSpecialKind(e.kind))).toEqual(spawnEnemies('direct', 1, base.map, base.player.position).enemies);
   });
 
   it('passes maxFloors through', () => {
@@ -123,7 +128,9 @@ describe('entering a new floor spawns that floor’s enemies', () => {
       expect(next.enemies.filter((e) => e.kind === 'hunter'), `seed ${seed}`).toHaveLength(1);
       expect(next.enemies.map((e) => e.id), `seed ${seed}`).toEqual(next.enemies.map((_, i) => i + 1));
       expect(next.nextEnemyId).toBe(next.enemies.length + 1);
-      expect(next.enemies).toEqual(spawnEnemies(seed, 2, next.map, next.player.position).enemies);
+      // Phase 4 step 3 (as section 11 item 1; approved by the user 2026-12-11): the new floor also gets its Elite
+      // Guardian after the ordinary enemies, so only the ordinary ones are compared. Was: expect(next.enemies).toEqual(...).
+      expect(next.enemies.filter((e) => !isSpecialKind(e.kind))).toEqual(spawnEnemies(seed, 2, next.map, next.player.position).enemies);
       expect(validateGameState(JSON.parse(JSON.stringify(next))), `seed ${seed}`).toBeNull();
     }
   });

@@ -3,7 +3,7 @@ import type { Position } from '../core/geometry';
 import { RandomGenerator } from '../core/RandomGenerator';
 import { DROP_CHANCE_PERCENT, DROP_WEIGHTS, LOOT_WEIGHTS, SUPPLY_ITEMS_MAX, SUPPLY_ITEMS_MIN } from '../data/balance';
 import type { ConsumableId, ItemId } from '../data/items';
-import { ARMOR_IDS, CHIP_IDS, WEAPON_IDS } from '../data/weapons';
+import { ARMOR_IDS, CHIP_IDS, WEAPON_IDS, type ArmorId, type ChipId } from '../data/weapons';
 import { getTile, type GameMap, type Room } from './GameMap';
 
 /**
@@ -22,6 +22,15 @@ export function lootSeed(seed: string, floor: number): string {
  */
 export function dropSeed(seed: string, floor: number, enemyId: number): string {
   return `${seed}:drop:${floor}:${enemyId}`;
+}
+
+/** What a defeated Elite Guardian may drop: every armor and every chip, equally likely (user decision, 2026-12-07). */
+export const GUARDIAN_DROPS: readonly (ArmorId | ChipId)[] = [...ARMOR_IDS, ...CHIP_IDS];
+
+/** The Elite Guardian always drops one armor or chip, from the same per-enemy stream as an ordinary drop. */
+export function rollGuardianDrop(seed: string, floor: number, enemyId: number): ArmorId | ChipId {
+  const rng = new RandomGenerator(dropSeed(seed, floor, enemyId));
+  return GUARDIAN_DROPS[rng.int(0, GUARDIAN_DROPS.length - 1)]!;
 }
 
 export interface LootResult {

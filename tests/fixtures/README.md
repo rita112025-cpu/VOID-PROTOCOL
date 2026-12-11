@@ -17,3 +17,12 @@ A real version-2 save file, recorded from the **Phase 2 code** (SAVE_VERSION = 2
 - State summary: seed `27`, turn 5, status `playing`, player at (34, 12) with 30 HP, 3 moves left and no attack left; two enemies: an idle Mutant (id 1) and a Hunter (id 2) that is chasing, at 8 of 12 HP, last seen at (34, 12); `nextEnemyId` 3; 3 log entries.
 - Byte-exact file: 12659 bytes, no trailing newline, SHA-256 `B5AEFB9C1926AC3719D26ED12CB85402F0395432E56754932F08DC5E216D7CBA`. Guarded by `tests/Fixtures.test.ts`; **do not reformat or re-save this file**.
 - v2 state has the Phase 2 fields (`enemies`, `nextEnemyId`, `player.attacksLeft`) and none of Phase 3's (`groundItems`, `nextItemId`, `lostReason`, and on the player `equipment`, `inventory`, `skills`, `skillPicks`, `skillOffer`, `effects`, `itemUsesLeft`).
+
+## save-v3.json
+
+A real version-3 save file, recorded from the **Phase 3 code** (SAVE_VERSION = 3, commit 4b2ec77, before any Phase 4 change; Phase 4 step 0) so that the v3 → v4 migration tests use the actual format instead of a hand-written one.
+
+- Produced by: `startRun('122')`, then the `looter` balance bot (`decide(state, 'looter')` from `tests/sim/bots.ts`) for 169 actions, stopping at the first state that is `playing` with a weapon and armor equipped, a non-empty inventory, at least one learned skill, a pending skill offer, at least one ground item and at least one enemy; then `createSaveSystem({ storage, now: () => 1_700_000_200_000 }).save('manual', state)`. The recorder was a temporary script, removed afterwards; running it twice gave the same bytes.
+- State summary: seed `122`, turn 39, status `playing`, `floorBossDefeated` false; player at (14, 18), Lv 3 (4 XP), 31/38 HP, oxygen 58/60, energy 4/20, 0 moves, 1 attack and 1 item use left; equipped Assault Rifle and Heavy Armor; inventory Heavy Armor ×1, Oxygen Canister ×3, Energy Cell ×1, Medkit ×1; skill Power Strike Lv 1; 1 skill pick with the offer Pulse Wave / Emergency Repair / Tough Hide; one idle Mutant (id 1, 10/10 HP); one ground item (Oxygen Canister at (13, 15)); `nextEnemyId` 6, `nextItemId` 11; 28 log entries.
+- Byte-exact file: 14861 bytes, no trailing newline, SHA-256 `11F91DA84AC541B4420129AC3B916B717F61CA8BF6F64EF5D4197C74499F519C`. Guarded by `tests/Fixtures.test.ts`; **do not reformat or re-save this file**. Covered by the existing `tests/fixtures/*.json -text` rule in `.gitattributes`.
+- v3 state has the Phase 3 fields and none of Phase 4's (`events`, `pendingEvent`, `boss`, `bossEncounter`, and `summoned` on enemies).

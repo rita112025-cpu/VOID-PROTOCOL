@@ -1,9 +1,10 @@
-import { LOST_REASONS, type GameState, type GameStatus } from '../core/GameState';
-import { ENEMY_KINDS, SEARCH_TURNS, SENSE_MODES, type EnemyKind, type SenseMode } from '../data/enemies';
+import { BOSS_ENCOUNTERS, LOST_REASONS, type GameState, type GameStatus } from '../core/GameState';
+import { ENEMY_KINDS, SEARCH_TURNS, SENSE_MODES, SPECIAL_ENEMY_KINDS, type SenseMode } from '../data/enemies';
+import { isEventKind } from '../data/events';
 import { EFFECT_KINDS, isConsumableId, isItemId } from '../data/items';
 import { MAX_SKILL_LEVEL, isSkillId } from '../data/skills';
 import { ARMOR_IDS, CHIP_IDS, WEAPON_IDS } from '../data/weapons';
-import { ENEMY_AI_STATES, type EnemyAiState } from '../entities/Enemy';
+import { ENEMY_AI_STATES, GUARD_CYCLE, type EnemyAiState } from '../entities/Enemy';
 import { ATTACKS_PER_TURN, type PlayerStats } from '../entities/Player';
 import type { RoomType, Tile } from '../world/GameMap';
 
@@ -19,6 +20,24 @@ export const ENEMY_LIMITS = {
   range: { min: 1, max: 20 },
   senseRange: { min: 1, max: 200 },
   cooldown: { min: 0, max: 50 },
+} as const;
+
+/**
+ * The boss stands still and has no ordinary reach, so only for it the lower
+ * bound of speed and range is 0; every other kind keeps `ENEMY_LIMITS`.
+ */
+const OVERSEER_MOTION_LIMITS = {
+  speed: { min: 0, max: ENEMY_LIMITS.speed.max },
+  range: { min: 0, max: ENEMY_LIMITS.range.max },
+} as const;
+
+/** Wide, stable limits for the Phase 4 boss fields; only ever widen them. */
+export const BOSS_LIMITS = {
+  phase: { min: 1, max: 3 },
+  telegraphTiles: { min: 1, max: 5 },
+  timer: { min: 0, max: 99 },
+  /** Summoned enemies alive at once. */
+  summoned: 2,
 } as const;
 
 /**
@@ -233,6 +252,18 @@ function tileOf(pos: unknown, map: Obj): number {
   return pos.y * width + pos.x;
 }
 
+/** The Guardian's stance: present (as a key) on the Guardian only, `active` only right after a stance. */
+function validateGuard(enemy: Obj): string | null {
+  const hasKey = 'guard' in enemy;
+  if (enemy.kind !== 'guardian') return hasKey ? 'only the guardian has a guard stance' : null;
+  const { guard } = enemy;
+  if (!hasKey || !isObj(guard)) return 'guardian guard stance is missing';
+  if (!isIntIn(guard.actions, { min: 0, max: GUARD_CYCLE - 1 })) return 'guardian guard actions is invalid';
+  if (typeof guard.active !== 'boolean') return 'guardian guard active is invalid';
+  if (guard.active && guard.actions !== 0) return 'guardian guard is active but has counted actions';
+  return null;
+}
+
 function validateEnemy(enemy: unknown, map: Obj, occupied: Set<number>): string | null {
   if (!isObj(enemy)) return 'enemy is not an object';
   const tiles = map.tiles as Tile[];
@@ -243,7 +274,7 @@ function validateEnemy(enemy: unknown, map: Obj, occupied: Set<number>): string 
   if (occupied.has(at)) return 'enemy overlaps another unit';
   occupied.add(at);
 
-  if (!ENEMY_KINDS.includes(enemy.kind as EnemyKind)) return 'enemy kind is unknown';
+  if (!inList(ENEMY_KINDS, enemy.kind) && !inList(SPECIAL_ENEMY_KINDS, enemy.kind)) return 'enemy kind is unknown';
   if (!ENEMY_AI_STATES.includes(enemy.aiState as EnemyAiState)) return 'enemy aiState is unknown';
   if (!SENSE_MODES.includes(enemy.senseMode as SenseMode)) return 'enemy senseMode is unknown';
 
@@ -251,12 +282,17 @@ function validateEnemy(enemy: unknown, map: Obj, occupied: Set<number>): string 
   if (!isInt(enemy.hp, 1) || enemy.hp > enemy.maxHp) return 'enemy hp is invalid';
   if (!isIntIn(enemy.attack, ENEMY_LIMITS.attack)) return 'enemy attack is invalid';
   if (!isIntIn(enemy.defense, ENEMY_LIMITS.defense)) return 'enemy defense is invalid';
-  if (!isIntIn(enemy.speed, ENEMY_LIMITS.speed)) return 'enemy speed is invalid';
-  if (!isIntIn(enemy.range, ENEMY_LIMITS.range)) return 'enemy range is invalid';
+  const motion = enemy.kind === 'overseer' ? OVERSEER_MOTION_LIMITS : ENEMY_LIMITS;
+  if (!isIntIn(enemy.speed, motion.speed)) return 'enemy speed is invalid';
+  if (!isIntIn(enemy.range, motion.range)) return 'enemy range is invalid';
   if (!isIntIn(enemy.senseRange, ENEMY_LIMITS.senseRange)) return 'enemy senseRange is invalid';
   if (!isIntIn(enemy.cooldown, ENEMY_LIMITS.cooldown)) return 'enemy cooldown is invalid';
   if (!isInt(enemy.cooldownLeft, 0) || enemy.cooldownLeft > enemy.cooldown) return 'enemy cooldownLeft is invalid';
   if (!isIntIn(enemy.searchTurnsLeft, { min: 0, max: SEARCH_TURNS })) return 'enemy searchTurnsLeft is invalid';
+  if (typeof enemy.summoned !== 'boolean') return 'enemy summoned is invalid';
+  if (enemy.summoned && enemy.kind !== 'drone') return 'only a drone can be summoned';
+  const guardError = validateGuard(enemy);
+  if (guardError) return guardError;
 
   // An enemy that is chasing or searching must remember where to go; the AI reads this every phase.
   if (enemy.lastSeen === null) {
@@ -306,6 +342,76 @@ function validateGroundItems(state: Obj, map: Obj): string | null {
   return null;
 }
 
+/** Events sit in distinct event rooms; the pending one is an unresolved event, never alongside a skill offer. */
+function validateEvents(state: Obj, map: Obj): string | null {
+  const { events, pendingEvent } = state;
+  if (!Array.isArray(events)) return 'events is missing';
+  const rooms = map.rooms as Obj[];
+  const seen = new Set<unknown>();
+  for (const event of events) {
+    if (!isObj(event)) return 'event is not an object';
+    const room = rooms.find((candidate) => candidate.id === event.roomId);
+    if (room === undefined || room.type !== 'event') return 'event room is not an event room';
+    if (seen.has(event.roomId)) return 'event room has two events';
+    seen.add(event.roomId);
+    if (!isEventKind(event.kind)) return 'event kind is unknown';
+    if (typeof event.resolved !== 'boolean') return 'event resolved is invalid';
+  }
+  if (pendingEvent === null) return null;
+  if (!isObj(pendingEvent)) return 'pendingEvent is invalid';
+  const match = (events as Obj[]).find((event) => event.roomId === pendingEvent.roomId);
+  if (match === undefined || match.kind !== pendingEvent.kind || match.resolved !== false) {
+    return 'pendingEvent has no unresolved event';
+  }
+  if (state.status !== 'playing') return 'pendingEvent is only possible while playing';
+  if ((state.player as Obj).skillOffer !== null) return 'pendingEvent and skillOffer cannot both be pending';
+  return null;
+}
+
+/**
+ * The boss fight: one `overseer` at most, on the map exactly while 'spawned'
+ * and then described by `boss`; summoned drones only during the fight. One-way
+ * link to `floorBossDefeated`: 'defeated' needs true and 'spawned' needs false,
+ * 'none' and 'pending' allow either (tests set the flag by hand without a boss).
+ */
+function validateBoss(state: Obj, map: Obj): string | null {
+  const { boss, bossEncounter, floorBossDefeated } = state;
+  if (!inList(BOSS_ENCOUNTERS, bossEncounter)) return 'bossEncounter is unknown';
+  if (bossEncounter === 'defeated' && floorBossDefeated !== true) return 'a defeated boss needs floorBossDefeated';
+  if (bossEncounter === 'spawned' && floorBossDefeated !== false) return 'a spawned boss cannot be defeated already';
+  const enemies = state.enemies as Obj[];
+  const overseers = enemies.filter((enemy) => enemy.kind === 'overseer');
+  if (overseers.length > 1) return 'more than one overseer';
+  const summoned = enemies.filter((enemy) => enemy.summoned === true).length;
+  if (summoned > BOSS_LIMITS.summoned) return 'too many summoned enemies';
+  if (summoned > 0 && bossEncounter !== 'spawned') return 'summoned enemies need a spawned boss';
+  if (bossEncounter !== 'spawned') {
+    if (overseers.length > 0) return 'an overseer needs a spawned boss';
+    if (boss !== null) return 'boss must be null unless spawned';
+    return null;
+  }
+  if (!isObj(boss)) return 'a spawned boss needs boss state';
+  if (overseers.length !== 1 || overseers[0]!.id !== boss.enemyId) return 'boss.enemyId does not match the overseer';
+  if (!isIntIn(boss.phase, BOSS_LIMITS.phase)) return 'boss.phase is invalid';
+  if (!isIntIn(boss.summonTimer, BOSS_LIMITS.timer)) return 'boss.summonTimer is invalid';
+  if (!isIntIn(boss.overloadTimer, BOSS_LIMITS.timer)) return 'boss.overloadTimer is invalid';
+  if (typeof boss.dormant !== 'boolean') return 'boss.dormant is invalid';
+  if (boss.telegraph !== null) {
+    const { telegraph } = boss;
+    const { min, max } = BOSS_LIMITS.telegraphTiles;
+    if (!Array.isArray(telegraph) || telegraph.length < min || telegraph.length > max) return 'boss.telegraph is invalid';
+    const tiles = map.tiles as Tile[];
+    const locked = new Set<number>();
+    for (const tile of telegraph) {
+      const at = tileOf(tile, map);
+      if (at < 0 || tiles[at] === 'wall') return 'boss.telegraph is invalid';
+      if (locked.has(at)) return 'boss.telegraph repeats a tile';
+      locked.add(at);
+    }
+  }
+  return null;
+}
+
 /** `lostReason` is set exactly when the run is lost, and a player at 0 HP means a lost run. */
 function validateLoss(state: Obj): string | null {
   const { status, lostReason } = state;
@@ -335,7 +441,11 @@ export function validateGameState(value: unknown): string | null {
   if (lossError) return lossError;
   const enemyError = validateEnemies(value, value.map as Obj);
   if (enemyError) return enemyError;
-  return validateGroundItems(value, value.map as Obj);
+  const groundError = validateGroundItems(value, value.map as Obj);
+  if (groundError) return groundError;
+  const eventError = validateEvents(value, value.map as Obj);
+  if (eventError) return eventError;
+  return validateBoss(value, value.map as Obj);
 }
 
 /** Narrowing wrapper for callers that already handle the error string. */

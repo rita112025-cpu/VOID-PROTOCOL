@@ -13,6 +13,7 @@ import { equipSlotOf, type ItemId } from '../../src/data/items';
 import { SKILL_DEFS } from '../../src/data/skills';
 import { ARMOR_DEFS, WEAPON_DEFS, type ArmorId, type WeaponId } from '../../src/data/weapons';
 import type { Enemy } from '../../src/entities/Enemy';
+import { eventRefusal, eventWorstHpLoss } from '../../src/systems/EventSystem';
 import { addItem } from '../../src/systems/InventorySystem';
 import { effectiveStats } from '../../src/systems/StatsSystem';
 import { tileIndex } from '../../src/world/GameMap';
@@ -51,6 +52,26 @@ function armorScore(armor: ArmorId | null): number {
   const def = ARMOR_DEFS[armor];
   // A shield counts like one point of defense: it only helps while energy lasts.
   return def.defenseBonus + (def.shieldEnergyCost > 0 ? 1 : 0) - def.movementPenalty * 0.5;
+}
+
+/**
+ * An answer to a pending event (docs/PHASE4_PLAN.md 9.1). The Explorer always takes C (the option without a
+ * cost; for the rogue turret the cheapest one). The Looter and the Fighter take A, else B, the first that is
+ * usable and whose worst case leaves at least half of their max HP; otherwise C. The worst case comes from
+ * the engine (`eventWorstHpLoss`), never from trying the option: that would peek at this room's real outcome.
+ */
+export function eventChoice(state: GameState, kind: BotKind): GameAction | null {
+  const pending = state.pendingEvent;
+  if (pending === null) return null;
+  if (kind === 'explorer') return { type: 'chooseEvent', option: 'C' };
+  const { hp, maxHp } = state.player.stats;
+  const budget = hp - Math.ceil(maxHp / 2);
+  for (const option of ['A', 'B'] as const) {
+    if (eventRefusal(state, option) === null && eventWorstHpLoss(state, pending.kind, option) <= budget) {
+      return { type: 'chooseEvent', option };
+    }
+  }
+  return { type: 'chooseEvent', option: 'C' };
 }
 
 /** A skill choice: always the first offered skill. */
@@ -168,8 +189,10 @@ export function stepToward(state: GameState, goal: Position): Direction | null {
   return DIRECTIONS.find((direction) => samePosition(step(here, direction), next)) ?? null;
 }
 
-/** One decision: skill choice, survival, equipment, attack, a step toward the goal, or ending the turn. */
+/** One decision: event answer, skill choice, survival, equipment, attack, a step toward the goal, or ending the turn. */
 export function decide(state: GameState, kind: BotKind): GameAction {
+  const answer = eventChoice(state, kind);
+  if (answer) return answer;
   const choice = skillChoice(state);
   if (choice) return choice;
   if (kind !== 'explorer') {

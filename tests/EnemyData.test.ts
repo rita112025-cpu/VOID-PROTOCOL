@@ -66,6 +66,9 @@ describe('createEnemy', () => {
       aiState: 'idle',
       lastSeen: null,
       searchTurnsLeft: 0,
+      // Requirement change (Phase 4, docs/PHASE4_PLAN.md 7.1 and section 11 item 5, approved by the user):
+      // every enemy now carries `summoned`, false for every enemy createEnemy makes. Was: no such field.
+      summoned: false,
     });
   });
 

@@ -94,6 +94,9 @@ export function runBot(seed: string, bot: BotKind, options: RunOptions = {}): Ru
     }
     if (state.status === 'lost') outcome = state.lostReason ?? 'enemy';
     else if (inExitRoom(state)) outcome = 'reached';
+    // Even the forced endTurn was refused (a pending event or skill choice the bot keeps answering wrongly):
+    // the turn can never advance, so the turn-based checks below would never fire.
+    else if (refusals > REFUSALS_BEFORE_END) outcome = 'stuck';
     else if (state.turn - lastProgressTurn >= STUCK_TURNS) outcome = 'stuck';
     else if (state.turn >= TURN_LIMIT) outcome = 'turn-limit';
   }
@@ -138,7 +141,8 @@ export interface BotSummary {
 }
 
 export function summarize(bot: BotKind, results: RunResult[]): BotSummary {
-  const counts: Record<Outcome, number> = { reached: 0, enemy: 0, suffocation: 0, stuck: 0, 'turn-limit': 0 };
+  // Phase 4: LostReason gained 'event' (step 2: printed as its own column of the summary table).
+  const counts: Record<Outcome, number> = { reached: 0, enemy: 0, suffocation: 0, event: 0, stuck: 0, 'turn-limit': 0 };
   for (const r of results) counts[r.outcome] += 1;
   const arrived = results.filter((r) => r.outcome === 'reached');
   const levels: Record<number, number> = {};
