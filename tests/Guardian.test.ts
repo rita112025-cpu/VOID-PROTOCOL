@@ -227,8 +227,10 @@ describe('the guard stance is saved only on the Guardian (3.3, review point 1)',
 });
 
 describe('the defensive stance (3.2, 3.3)', () => {
-  it('of every three waking actions the third is the stance: no move, no attack, one log line', () => {
-    let state = besideGuardian();
+  // Step 6 balance (approved 2026-12-12): GUARD_CYCLE 3 -> 4, so the fourth action is the stance.
+  it('of every four waking actions the fourth is the stance: no move, no attack, one log line', () => {
+    // Extra HP so the player survives two full cycles of hits (step 6: cycle is now 4).
+    let state = withPlayer(besideGuardian(), { stats: { hp: 90, maxHp: 90 } });
     const hp = () => state.player.stats.hp;
     const hits: boolean[] = [];
     const guards: unknown[] = [];
@@ -246,19 +248,22 @@ describe('the defensive stance (3.2, 3.3)', () => {
         expect(stanceLines(state)).toBe(lines);
       }
     }
-    expect(hits).toEqual([true, true, false, true, true, false]);
+    expect(hits).toEqual([true, true, true, false, true, true, true, false]);
     expect(guards).toEqual([
       { actions: 1, active: false },
       { actions: 2, active: false },
+      { actions: 3, active: false },
       { actions: 0, active: true },
       { actions: 1, active: false },
       { actions: 2, active: false },
+      { actions: 3, active: false },
       { actions: 0, active: true },
     ]);
   });
 
   it('a Guardian further away does not walk during its stance, and walks again afterwards', () => {
-    let state = besideGuardian({ guard: { actions: 2, active: false } });
+    // Step 6 balance: GUARD_CYCLE is 4, so a count of 3 makes the next action the stance.
+    let state = besideGuardian({ guard: { actions: 3, active: false } });
     state = { ...state, enemies: state.enemies.map((enemy) => ({ ...enemy, position: { x: 6, y: 1 } })) };
     state = runEnemyPhase(expectSavable(state));
     expect(guardianOf(state).position).toEqual({ x: 6, y: 1 });
@@ -275,19 +280,20 @@ describe('the defensive stance (3.2, 3.3)', () => {
     expect(guardianOf(state).guard).toEqual({ actions: 1, active: false });
   });
 
-  it('a count of 2 survives a return to idle, and the first action after waking up is the stance (review 2b)', () => {
+  // Step 6 balance: GUARD_CYCLE is 4, so the pre-stance count is 3 (was 2).
+  it('a count of 3 survives a return to idle, and the first action after waking up is the stance (review 2b)', () => {
     // Searching on its last-seen spot with one turn left and no sight of the player: it gives up and goes idle.
     let state = withGuardian(arena(corridor(12), { player: { x: 1, y: 1 }, enemies: [] }), { x: 12, y: 1 }, {
       aiState: 'search',
       lastSeen: { x: 12, y: 1 },
       searchTurnsLeft: 1,
-      guard: { actions: 2, active: false },
+      guard: { actions: 3, active: false },
     });
     state = runEnemyPhase(state);
     expect(guardianOf(state).aiState).toBe('idle');
-    expect(guardianOf(state).guard).toEqual({ actions: 2, active: false });
+    expect(guardianOf(state).guard).toEqual({ actions: 3, active: false });
     state = runEnemyPhase(state);
-    expect(guardianOf(state).guard).toEqual({ actions: 2, active: false });
+    expect(guardianOf(state).guard).toEqual({ actions: 3, active: false });
     // The player steps into sight: it notices them and its first waking action is the stance.
     state = expectSavable(withPlayer(state, { position: { x: 7, y: 1 } }));
     const hp = state.player.stats.hp;

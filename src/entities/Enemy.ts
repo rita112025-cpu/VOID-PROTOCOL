@@ -5,8 +5,11 @@ export type EnemyAiState = 'idle' | 'chase' | 'search';
 
 export const ENEMY_AI_STATES: readonly EnemyAiState[] = ['idle', 'chase', 'search'];
 
-/** Waking actions a Guardian takes between two defensive stances. */
-export const GUARD_CYCLE = 3;
+/**
+ * Waking actions a Guardian takes between two defensive stances.
+ * Step 6 balance (approved 2026-12-12): 3 -> 4, less stance waiting at the pre-boss gate.
+ */
+export const GUARD_CYCLE = 4;
 
 /**
  * The Elite Guardian's defensive stance: `actions` counts its waking actions since

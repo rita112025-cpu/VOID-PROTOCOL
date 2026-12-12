@@ -49,7 +49,11 @@ export const SPECIAL_ENEMY_KINDS: readonly SpecialKind[] = ['guardian', 'oversee
 export type AnyEnemyKind = EnemyKind | SpecialKind;
 
 export const SPECIAL_ENEMY_DEFS: Readonly<Record<SpecialKind, EnemyDef>> = {
-  guardian: { name: 'Elite Guardian', hp: 30, attack: 7, defense: 3, speed: 2, range: 1, cooldown: 0, senseMode: 'sight', senseRange: 6, xpReward: 20 },
+  // Step 6 balance (approved 2026-12-12): hp 30 -> 25, attack 7 -> 6, to lower the pre-boss gate.
+  // Adjustment package 3 (approved 2026-12-12): defense 3 -> 2, so an unarmed
+  // Explorer deals 3 per hit instead of 2 and can reach the boss room more often;
+  // hp settled at 25 (package 1 range) to keep the Looter win rate under its cap.
+  guardian: { name: 'Elite Guardian', hp: 25, attack: 6, defense: 2, speed: 2, range: 1, cooldown: 0, senseMode: 'sight', senseRange: 6, xpReward: 20 },
   // The boss never moves and has its own phase rules (step 4); speed and range 0 keep it out of the
   // ordinary chase-and-strike logic, `attack` is the phase 1 shot.
   overseer: { name: 'CORE OVERSEER', hp: 90, attack: 8, defense: 3, speed: 0, range: 0, cooldown: 0, senseMode: 'sight', senseRange: 8, xpReward: 0 },

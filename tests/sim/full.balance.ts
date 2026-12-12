@@ -5,8 +5,13 @@
  * of numbers, `npm run balance -- -u` records the new summary.
  *
  * The bots' own quality is asserted first (they must not get stuck), then the
- * D14 target ranges as approved by the user in step 6b (2026-11-28): two of
- * them were widened then (Explorer up to 85%, Looter level from 2 to 1.9).
+ * balance targets. Phase 4 step 6 wrap-up (approved by the user 2026-12-12):
+ * the old D14 "reached the exit room" targets are Phase 3 semantics (the exit
+ * is locked until the Boss falls), so they are replaced by the Phase 4 targets
+ * measured in step 6 (Looter as the main proxy; Explorer/Fighter are probes).
+ * The authoritative measurements ran 1,000-5,000 seeds; this file keeps its
+ * 200-seed scope, so thresholds near a boundary carry sampling margin (noted
+ * per target below). The Looter level and weapon-spread D14 targets stay.
  */
 import { describe, expect, it } from 'vitest';
 import { startRun } from '../../src/core/GameEngine';
@@ -15,17 +20,36 @@ import { ENEMY_KINDS, SPECIAL_ENEMY_DEFS, SPECIAL_ENEMY_KINDS, enemyDef, isSpeci
 import { WEAPON_IDS, type WeaponId } from '../../src/data/weapons';
 import { BOT_KINDS, type BotKind } from './bots';
 import { median, percent, runBot, summarize, type RunOptions, type RunResult } from './simulate';
+import { runMeasured, type MeasuredRun } from './step6Baseline';
 
 const SEEDS = Array.from({ length: 200 }, (_, i) => String(i + 1));
 /** A bot that gets stuck or runs out of turns more often than this is broken, not the balance. */
 const MAX_UNFINISHED_PERCENT = 2;
 
-/** D14 target ranges (docs/PHASE3_PLAN.md section 8.2, as changed by the user in step 6b). */
+/**
+ * Balance targets. Phase 4 step 6 wrap-up (approved by the user 2026-12-12,
+ * docs/BALANCE.md "Phase 4 步驟 6"): main targets for the Looter proxy, plus
+ * revised secondary targets (suffocation <= 4%, Explorer boss-room probe
+ * floor >= 10%, Fighter win probe floor >= 2%). Those were verified on
+ * 1,000-5,000 seeds; at this file's 200 seeds the win-rate band, the
+ * suffocation cap and the Fighter floor are widened for sampling noise
+ * (200-seed values when approved: Looter won 45.5%, suffocated 3.5%,
+ * Fighter won 3.5%). The level and weapon-spread targets are the surviving
+ * D14 targets from step 6b.
+ */
 export const TARGETS = {
-  looterReachedMinPercent: 70,
-  explorerReachedMinPercent: 40,
-  explorerReachedMaxPercent: 85,
-  explorerSuffocatedMaxPercent: 10,
+  // Phase 4 main targets (step 6): Looter win rate 35-45% at 1,000+ seeds.
+  looterWinMinPercent: 30,
+  looterWinMaxPercent: 50,
+  looterBossRoomMinPercent: 65,
+  looterGuardianDefeatedMinPercent: 65,
+  looterDiedToGuardianMaxPercent: 15,
+  // Revised secondary targets (step 6 wrap-up): suffocation <= 4% at 5,000 seeds.
+  looterSuffocatedMaxPercent: 6,
+  explorerBossRoomMinPercent: 10,
+  // Fighter probe floor >= 2% at 1,000 seeds.
+  fighterWinMinPercent: 1.5,
+  // Surviving D14 targets (step 6b).
   looterAverageLevelMin: 1.9,
   weaponClearSpreadMaxPercent: 30,
 } as const;
@@ -58,6 +82,34 @@ function trackedRun(seed: string, bot: BotKind, options: RunOptions = {}): RunRe
 
 const results = new Map<BotKind, RunResult[]>();
 for (const bot of BOT_KINDS) results.set(bot, SEEDS.map((seed) => trackedRun(seed, bot)));
+
+/**
+ * Phase 4 step 6 wrap-up (approved 2026-12-12): the same 200 seeds played to
+ * the real won/lost state with the step 6 measurement runner, for the Phase 4
+ * targets (win rate, boss room, Guardian, suffocation) that the exit-room
+ * runner above cannot see.
+ */
+const measured = new Map<BotKind, MeasuredRun[]>();
+for (const bot of BOT_KINDS) measured.set(bot, SEEDS.map((seed) => runMeasured(seed, bot)));
+
+function measuredPercent(bot: BotKind, pick: (r: MeasuredRun) => boolean): number {
+  const runs = measured.get(bot)!;
+  return percent(runs.filter(pick).length, runs.length);
+}
+
+function phase4Table(): string {
+  const rows = BOT_KINDS.map(
+    (bot) =>
+      `| ${bot} | ${measuredPercent(bot, (r) => r.outcome === 'won')}% | ${measuredPercent(bot, (r) => r.reachedBossRoom)}% | ${measuredPercent(bot, (r) => r.guardianDefeated)}% | ${measuredPercent(bot, (r) => r.deathCause === 'guardian')}% | ${measuredPercent(bot, (r) => r.deathCause === 'suffocation')}% |`,
+  );
+  return [
+    'Played to the real won/lost state (step 6 measurement runner). Targets: Looter win 35-45%, boss room >= 65%, Guardian defeated >= 65%, died to Guardian <= 15%, suffocated <= 4% (revised); Explorer boss room >= 10% and Fighter win >= 2% are probe floors. Verified on 1,000-5,000 seeds in step 6; this table is the 200-seed snapshot.',
+    '',
+    '| bot | won | reached boss room | Guardian defeated | died to Guardian | suffocated |',
+    '|---|---|---|---|---|---|',
+    ...rows,
+  ].join('\n');
+}
 
 function botTable(): string {
   const rows = BOT_KINDS.map((bot) => {
@@ -121,7 +173,7 @@ function guardianRow(label: string, runs: RunResult[]): string {
 
 function guardianTable(): string {
   return [
-    'Report only (no assertion; input for step 6). Bots as in the Bots table; weapons = the Fighter equipped from the start on the real floor.',
+    'Report only (no assertion). Bots as in the Bots table; weapons = the Fighter equipped from the start on the real floor.',
     '',
     '| bot or weapon | runs | Guardian defeated | turn of the kill, median | lost to the Guardian |',
     '|---|---|---|---|---|',
@@ -177,30 +229,56 @@ function defeatSample(): string {
   ].join('\n');
 }
 
-describe('balance (step 6b numbers)', () => {
+describe('balance (Phase 4 step 6 numbers)', () => {
   it('the bots finish their runs: stuck or out of turns at most a small share', () => {
     for (const bot of BOT_KINDS) {
       const s = summarize(bot, results.get(bot)!);
       const unfinished = percent(s.counts.stuck + s.counts['turn-limit'], s.runs);
       expect(unfinished, `${bot}: ${JSON.stringify(s.counts)}`).toBeLessThanOrEqual(MAX_UNFINISHED_PERCENT);
+      // Phase 4 step 6 wrap-up (approved 2026-12-12): same check on the
+      // measured runs, which play past the exit room to won/lost.
+      const measuredUnfinished = measuredPercent(bot, (r) => r.outcome === 'stuck' || r.outcome === 'turn-limit');
+      expect(measuredUnfinished, `${bot} measured`).toBeLessThanOrEqual(MAX_UNFINISHED_PERCENT);
     }
   });
 
-  it('D14: the Looter reaches the exit room in at least 70% of the runs', () => {
-    const s = summarize('looter', results.get('looter')!);
-    expect(percent(s.counts.reached, s.runs)).toBeGreaterThanOrEqual(TARGETS.looterReachedMinPercent);
+  // Phase 4 step 6 wrap-up (approved 2026-12-12): replaces the D14
+  // "Looter reaches the exit room >= 70%" assertion; the exit is locked until
+  // the Boss falls, so the win rate is the Phase 4 target (35-45% at
+  // 1,000+ seeds; widened here for 200-seed sampling noise).
+  it('Phase 4: the Looter (main proxy) wins 30%..50% of the runs (target 35-45%)', () => {
+    const won = measuredPercent('looter', (r) => r.outcome === 'won');
+    expect(won).toBeGreaterThanOrEqual(TARGETS.looterWinMinPercent);
+    expect(won).toBeLessThanOrEqual(TARGETS.looterWinMaxPercent);
   });
 
-  it('D14: the Explorer reaches it in 40%..85% (some pressure, not certain death)', () => {
-    const s = summarize('explorer', results.get('explorer')!);
-    const reached = percent(s.counts.reached, s.runs);
-    expect(reached).toBeGreaterThanOrEqual(TARGETS.explorerReachedMinPercent);
-    expect(reached).toBeLessThanOrEqual(TARGETS.explorerReachedMaxPercent);
+  // Phase 4 step 6 wrap-up (approved 2026-12-12): main targets for the
+  // pre-Boss gate, replacing the D14 exit-room semantics.
+  it('Phase 4: the Looter reaches the boss room and beats the Guardian in at least 65%, and dies to it in at most 15%', () => {
+    expect(measuredPercent('looter', (r) => r.reachedBossRoom)).toBeGreaterThanOrEqual(TARGETS.looterBossRoomMinPercent);
+    expect(measuredPercent('looter', (r) => r.guardianDefeated)).toBeGreaterThanOrEqual(TARGETS.looterGuardianDefeatedMinPercent);
+    expect(measuredPercent('looter', (r) => r.deathCause === 'guardian')).toBeLessThanOrEqual(TARGETS.looterDiedToGuardianMaxPercent);
   });
 
-  it('D14: oxygen is pressure, not the main killer: the Explorer suffocates in at most 10%', () => {
-    const s = summarize('explorer', results.get('explorer')!);
-    expect(percent(s.counts.suffocation, s.runs)).toBeLessThanOrEqual(TARGETS.explorerSuffocatedMaxPercent);
+  // Phase 4 step 6 wrap-up (approved 2026-12-12): revised secondary target,
+  // Looter suffocation <= 4% (verified 3.42% on 5,000 seeds); replaces the
+  // D14 Explorer-suffocation assertion. Cap widened for 200-seed noise.
+  it('Phase 4: oxygen is pressure, not the main killer: the Looter suffocates in at most 6% (revised target 4%)', () => {
+    expect(measuredPercent('looter', (r) => r.deathCause === 'suffocation')).toBeLessThanOrEqual(TARGETS.looterSuffocatedMaxPercent);
+  });
+
+  // Phase 4 step 6 wrap-up (approved 2026-12-12): Explorer is a rush probe;
+  // revised target is a boss-room floor, replacing D14 "reaches the exit
+  // room in 40%..85%".
+  it('Phase 4: the Explorer probe reaches the boss room in at least 10% of the runs', () => {
+    expect(measuredPercent('explorer', (r) => r.reachedBossRoom)).toBeGreaterThanOrEqual(TARGETS.explorerBossRoomMinPercent);
+  });
+
+  // Phase 4 step 6 wrap-up (approved 2026-12-12): Fighter is a clear-the-floor
+  // probe; revised target is a win-rate floor >= 2% at 1,000 seeds, widened
+  // here for 200-seed sampling noise.
+  it('Phase 4: the Fighter probe wins at least 1.5% of the runs (revised floor 2%)', () => {
+    expect(measuredPercent('fighter', (r) => r.outcome === 'won')).toBeGreaterThanOrEqual(TARGETS.fighterWinMinPercent);
   });
 
   it('D14: the Looter ends floor 1 at level 1.9 or more on average', () => {
@@ -221,7 +299,11 @@ describe('balance (step 6b numbers)', () => {
     const summary = [
       '# Balance summary (generated by `npm run balance`; do not edit by hand)',
       '',
-      `Seeds 1..${SEEDS.length}, floor 1, step 6b numbers. "Reached" = walked into the exit room (the exit stays locked until Phase 4).`,
+      `Seeds 1..${SEEDS.length}, floor 1, Phase 4 step 6 numbers. "Reached" = walked into the exit room (the exit stays locked until the Boss falls).`,
+      '',
+      '## Phase 4 targets',
+      '',
+      phase4Table(),
       '',
       '## Bots',
       '',

@@ -34,7 +34,11 @@ export const SKILL_DEFS: Readonly<Record<SkillId, SkillDef>> = {
     levels: [
       { energy: 4, effects: { multiplier: 2 } },
       { energy: 5, effects: { multiplier: 3 } },
-      { energy: 5, effects: { multiplier: 4 } },
+      // Step 6 balance (approved 2026-12-12): level 3 multiplier 4 -> 3; at 4, Railgun +
+      // Power Strike killed the boss on turn 3 with no damage taken, skipping phase 3.
+      // Adjustment package 3 (approved 2026-12-12): energy 5 -> 4, so level 3 is
+      // strictly better than level 2 (same multiplier 3, cheaper to use).
+      { energy: 4, effects: { multiplier: 3 } },
     ],
   },
   'pulse-wave': {

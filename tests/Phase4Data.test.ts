@@ -43,7 +43,9 @@ describe('special enemies sit in their own table (13.10)', () => {
   });
 
   it('the starting values of the plan (3.2 and 4.1)', () => {
-    expect(SPECIAL_ENEMY_DEFS.guardian).toMatchObject({ hp: 30, attack: 7, defense: 3, speed: 2, range: 1, cooldown: 0, senseMode: 'sight', senseRange: 6, xpReward: 20 });
+    // Step 6 balance (approved 2026-12-12): Guardian hp 30 -> 25, attack 7 -> 6;
+    // adjustment package 3: defense 3 -> 2.
+    expect(SPECIAL_ENEMY_DEFS.guardian).toMatchObject({ hp: 25, attack: 6, defense: 2, speed: 2, range: 1, cooldown: 0, senseMode: 'sight', senseRange: 6, xpReward: 20 });
     expect(SPECIAL_ENEMY_DEFS.overseer).toMatchObject({ hp: 90, defense: 3, speed: 0, range: 0, xpReward: 0 });
   });
 

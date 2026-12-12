@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { GameState, GroundItem } from '../src/core/GameState';
+import { applyAction } from '../src/core/GameEngine';
+import type { BossState, GameState, GroundItem } from '../src/core/GameState';
+import { manhattan, samePosition, type Position } from '../src/core/geometry';
+import { createEnemy, type Enemy } from '../src/entities/Enemy';
 import type { ItemId } from '../src/data/items';
 import { WEAPON_DEFS } from '../src/data/weapons';
 import type { Room } from '../src/world/GameMap';
@@ -9,10 +12,12 @@ import {
   HEAL_BELOW_PERCENT,
   OXYGEN_BELOW,
   attackTarget,
+  bossDodgeAction,
   decide,
   equipAction,
   exitTile,
   goalOf,
+  guardianStanceAction,
   survivalAction,
   weaponScore,
 } from './sim/bots';
@@ -136,6 +141,156 @@ describe('fighting', () => {
   it('a waiting skill choice comes before everything', () => {
     const state = withPlayer(quiet(), { skillOffer: ['tough-hide', 'pulse-wave'], skillPicks: 1 });
     expect(decide(state, 'fighter')).toEqual({ type: 'chooseSkill', skill: 'tough-hide' });
+  });
+});
+
+/** An open 11x5 room; the player starts at (5, 3) unless a test moves them. */
+const openRoom = (): GameState =>
+  arena(
+    ['#############', '#...........#', '#...........#', '#...........#', '#...........#', '#...........#', '#############'],
+    { player: { x: 5, y: 3 }, enemies: [] },
+  );
+
+function addEnemy(state: GameState, enemy: Enemy): GameState {
+  return { ...state, enemies: [...state.enemies, enemy], nextEnemyId: Math.max(state.nextEnemyId, enemy.id + 1) };
+}
+
+function withBoss(state: GameState, position: Position, bossPatch: Partial<BossState> = {}, enemyPatch: Partial<Enemy> = {}): GameState {
+  const boss: Enemy = { ...createEnemy('overseer', state.nextEnemyId, position), ...enemyPatch };
+  return {
+    ...addEnemy(state, boss),
+    bossEncounter: 'spawned',
+    boss: { enemyId: boss.id, phase: 1, telegraph: null, summonTimer: 0, overloadTimer: 0, dormant: false, ...bossPatch },
+  };
+}
+
+const crossAround = (center: Position): Position[] => [
+  center,
+  { x: center.x, y: center.y - 1 },
+  { x: center.x, y: center.y + 1 },
+  { x: center.x - 1, y: center.y },
+  { x: center.x + 1, y: center.y },
+];
+
+describe('Phase 4: Guardian and Boss strategy (plan 9.1)', () => {
+  it('every bot heads for the boss before the locked exit; the Fighter clears ordinary enemies first', () => {
+    const withRobot = addEnemy(openRoom(), createEnemy('robot', 1, { x: 3, y: 3 }));
+    const state = withBoss(withRobot, { x: 9, y: 3 }, { dormant: true });
+    expect(goalOf(state, 'explorer')).toEqual({ x: 9, y: 3 });
+    expect(goalOf(state, 'looter')).toEqual({ x: 9, y: 3 });
+    expect(goalOf(state, 'fighter')).toEqual({ x: 3, y: 3 });
+    const cleared = { ...state, enemies: state.enemies.filter((enemy) => enemy.kind === 'overseer') };
+    expect(goalOf(cleared, 'fighter')).toEqual({ x: 9, y: 3 });
+  });
+
+  it('phase 2: summons are hit first, and the boss is not hit while a summon lives out of reach', () => {
+    const rifle = withPlayer(openRoom(), { equipment: { weapon: 'assault-rifle' }, attacksLeft: 2 });
+    const boss = withBoss(rifle, { x: 8, y: 3 }, { phase: 2 });
+    const summon: Enemy = { ...createEnemy('drone', boss.nextEnemyId, { x: 7, y: 3 }), summoned: true };
+    expect(attackTarget(addEnemy(boss, summon), 'fighter')?.id).toBe(summon.id);
+
+    const farSummon: Enemy = { ...createEnemy('drone', boss.nextEnemyId, { x: 11, y: 3 }), summoned: true };
+    const far = addEnemy(withBoss(rifle, { x: 7, y: 3 }, { phase: 2 }), farSummon);
+    expect(attackTarget(far, 'fighter')).toBeNull();
+    expect(decide(far, 'fighter')).toEqual({ type: 'move', direction: 'right' });
+  });
+
+  it('phase 1: a locked bot leaves the cross in two steps, then attacks', () => {
+    const rifle = withPlayer(openRoom(), { equipment: { weapon: 'assault-rifle' }, attacksLeft: 2 });
+    const locked = crossAround({ x: 5, y: 3 });
+    let state = withBoss(rifle, { x: 9, y: 3 }, { telegraph: locked });
+    expect(bossDodgeAction(state)?.type).toBe('move');
+    // Dodge first at the start of the turn; an attack may be interleaved once in reach, but the
+    // bot must end the turn outside the locked cross.
+    for (let i = 0; i < 6 && bossDodgeAction(state) !== null; i++) {
+      state = applyAction(state, decide(state, 'fighter'));
+    }
+    expect(locked.some((tile) => samePosition(tile, state.player.position))).toBe(false);
+  });
+
+  it('phase 3: at overload countdown 1 the bot retreats out of the blast', () => {
+    const rifle = withPlayer(openRoom(), { equipment: { weapon: 'assault-rifle' }, attacksLeft: 2 });
+    let state = withBoss(rifle, { x: 9, y: 3 }, { phase: 3, overloadTimer: 1 }, { hp: 27, defense: 0 });
+    for (let i = 0; i < 8 && bossDodgeAction(state) !== null; i++) {
+      state = applyAction(state, decide(state, 'fighter'));
+    }
+    expect(manhattan(state.player.position, { x: 9, y: 3 })).toBeGreaterThanOrEqual(7);
+  });
+
+  it('phase 3: a ranged bot does not stand next to the boss eating the melee hit', () => {
+    const rifle = withPlayer(openRoom(), {
+      position: { x: 8, y: 3 },
+      equipment: { weapon: 'assault-rifle' },
+      attacksLeft: 2,
+    });
+    const state = withBoss(rifle, { x: 9, y: 3 }, { phase: 3, overloadTimer: 4 }, { hp: 27, defense: 0 });
+    const action = decide(state, 'fighter');
+    expect(action.type).toBe('move');
+    const moved = applyAction(state, action);
+    expect(manhattan(moved.player.position, { x: 9, y: 3 })).toBeGreaterThanOrEqual(2);
+  });
+
+  it('a Guardian in its defensive stance is not attacked for 1; the Fighter repositions and waits', () => {
+    const rifle = withPlayer(openRoom(), { equipment: { weapon: 'assault-rifle' }, attacksLeft: 2 });
+    const guardian: Enemy = {
+      ...createEnemy('guardian', rifle.nextEnemyId, { x: 6, y: 3 }),
+      aiState: 'chase',
+      lastSeen: { x: 5, y: 3 },
+      guard: { actions: 0, active: true },
+    };
+    let state = addEnemy(rifle, guardian);
+    expect(attackTarget(state, 'fighter')).toBeNull();
+    expect(guardianStanceAction(state, 'fighter')?.type).toBe('move');
+    for (let i = 0; i < 6; i++) {
+      const action = decide(state, 'fighter');
+      expect(action.type).not.toBe('attack');
+      if (action.type === 'endTurn') break;
+      state = applyAction(state, action);
+    }
+    expect(manhattan(state.player.position, guardian.position)).toBeGreaterThanOrEqual(2);
+
+    const nearlyDead = addEnemy(rifle, { ...guardian, hp: 1 });
+    expect(attackTarget(nearlyDead, 'fighter')?.id).toBe(guardian.id);
+  });
+
+  it('the Explorer runs past a chasing Guardian toward the boss instead of punching it', () => {
+    const guardian: Enemy = {
+      ...createEnemy('guardian', 1, { x: 6, y: 3 }),
+      aiState: 'chase',
+      lastSeen: { x: 5, y: 3 },
+    };
+    const state = withBoss(addEnemy(openRoom(), guardian), { x: 9, y: 3 }, { dormant: true });
+    expect(decide(state, 'explorer').type).toBe('move');
+  });
+
+  it('a Railgun without the energy to fire is unequipped instead of attacked with', () => {
+    const state = withPlayer(
+      arena(corridor(8), { player: { x: 2, y: 1 }, enemies: [{ kind: 'robot', position: { x: 5, y: 1 } }] }),
+      { equipment: { weapon: 'railgun' }, stats: { energy: WEAPON_DEFS.railgun.energyCost - 1 } },
+    );
+    expect(decide(state, 'fighter')).toEqual({ type: 'unequip', slot: 'weapon' });
+  });
+
+  it('Emergency Repair is the fallback heal when no Medkit is carried', () => {
+    const hurt = withPlayer(quiet(), {
+      stats: { hp: 10, maxHp: 30, energy: 10 },
+      skills: [{ id: 'emergency-repair', level: 1 }],
+    });
+    expect(survivalAction(hurt)).toEqual({ type: 'useSkill', skill: 'emergency-repair' });
+  });
+
+  it('an Energy Cell refills a Railgun before it runs dry, and a Rebreather covers low oxygen', () => {
+    const railgun = carrying(withPlayer(quiet(), { equipment: { weapon: 'railgun' }, stats: { energy: 2 } }), ['energy-cell']);
+    expect(survivalAction(railgun)).toEqual({ type: 'useItem', item: 'energy-cell' });
+    const lowOxygen = carrying(withPlayer(quiet(), { stats: { oxygen: OXYGEN_BELOW - 1 } }), ['rebreather']);
+    expect(survivalAction(lowOxygen)).toEqual({ type: 'useItem', item: 'rebreather' });
+  });
+
+  it('a Railgun with no energy and no refill is unequipped for bare hands', () => {
+    const dry = withPlayer(quiet(), { equipment: { weapon: 'railgun' }, stats: { energy: 2 } });
+    expect(equipAction(dry)).toEqual({ type: 'unequip', slot: 'weapon' });
+    const refillable = carrying(dry, ['energy-cell']);
+    expect(equipAction(refillable)).toBeNull();
   });
 });
 

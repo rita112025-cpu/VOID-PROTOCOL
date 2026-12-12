@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOSS_ACTIVATES_MESSAGE,
-  BOSS_ACTIVATION_RANGE,
   BOSS_BLAST_INNER_DAMAGE,
   BOSS_BLAST_OUTER_DAMAGE,
   BOSS_DETONATE_MESSAGE,
@@ -188,7 +187,7 @@ describe('generation and activation (4.1)', () => {
   it('a dormant boss does nothing while the player is far away and out of sight', () => {
     const map = openMap();
     const state = withBoss(onMap(map, { x: 1, y: 1 }), roomCenter(getRoom(map, map.bossRoomId)));
-    // The player is 10 tiles away with no line of sight issue, but out of the activation range.
+    // The player is far from the boss room (step 6 balance: activation is room-only).
     expect(runEnemyPhase(state)).toEqual(state);
     expect(state.rngState).toBe(runEnemyPhase(state).rngState);
   });
@@ -206,15 +205,20 @@ describe('generation and activation (4.1)', () => {
     expect(after.rngState).toBe(state.rngState);
   });
 
-  it('line of sight within 8 wakes it; distance 9 or a wall between does not', () => {
-    // A long corridor: the boss at x = 10, the player at x = 1 is 9 away, at x = 2 is 8 away.
+  // Step 6 balance (approved 2026-12-12): activation is room-only. It used to also wake
+  // on sight within distance 8, which too often meant waking mid-Guardian-fight outside
+  // the boss room; sight alone no longer wakes it at any distance.
+  it('line of sight outside the boss room does not wake it, however close (step 6)', () => {
+    // A long corridor: the boss at x = 10, the player at x = 2 is 8 away with clear sight.
     const long = roomMap(['##############', '#............#', '##############']);
-    const far = withBoss(onMap(long, { x: 1, y: 1 }), { x: 10, y: 1 });
-    expect(runEnemyPhase(far).boss!.dormant).toBe(true);
     const near = withBoss(onMap(long, { x: 2, y: 1 }), { x: 10, y: 1 });
-    expect(runEnemyPhase(near).boss!.dormant).toBe(false);
-    expect(runEnemyPhase(near).log.at(-2)!.message).toBe(BOSS_ACTIVATES_MESSAGE);
-    // A wall between them at distance 6: no sight, no wake-up.
+    expect(runEnemyPhase(near).boss!.dormant).toBe(true);
+    expect(runEnemyPhase(near).log).toEqual(near.log);
+    // Adjacent to the boss room door on the open map, in plain sight: still dormant.
+    const map = openMap();
+    const atDoor = withBoss(onMap(map, { x: 5, y: 5 }), roomCenter(getRoom(map, map.bossRoomId)));
+    expect(runEnemyPhase(atDoor).boss!.dormant).toBe(true);
+    // A wall between them: also dormant, as before.
     const walled = walledMap();
     const blocked = withBoss(onMap(walled, { x: 2, y: 3 }), { x: 8, y: 3 });
     expect(runEnemyPhase(blocked).boss!.dormant).toBe(true);
@@ -222,16 +226,13 @@ describe('generation and activation (4.1)', () => {
   });
 
   it('activation happens once: a second enemy phase does not log it again', () => {
-    const state = openFight({ x: 2, y: 5 }, { dormant: true });
+    // Step 6 balance: the player must stand in the boss room to wake it (was: sight within 8).
+    const state = openFight({ x: 6, y: 4 }, { dormant: true });
     const first = runEnemyPhase(state);
     expect(countLines(first, BOSS_ACTIVATES_MESSAGE)).toBe(1);
     const second = runEnemyPhase(first);
     expect(countLines(second, BOSS_ACTIVATES_MESSAGE)).toBe(1);
     expect(second.boss!.dormant).toBe(false);
-  });
-
-  it('the activation range is 8 (4.1)', () => {
-    expect(BOSS_ACTIVATION_RANGE).toBe(8);
   });
 });
 
@@ -263,18 +264,19 @@ describe('phase thresholds (4.2)', () => {
   });
 
   it('a phase never goes back: a hit that stays in phase 2 does not re-enter it', () => {
-    // Boss at 40 HP in phase 2 with the summon timer at 0: the next action summons, so the timer becomes 2.
+    // Boss at 40 HP in phase 2 with the summon timer at 0: the next action summons, so the timer
+    // becomes 3 (step 6 adjustment package 3, approved 2026-12-12: summon cycle 3 -> 4 actions).
     let state = openFight({ x: 6, y: 5 }, { phase: 2, summonTimer: 0 }, { hp: 40 });
     state = sturdy(state);
     state = runEnemyPhase(state);
-    expect(state.boss!.summonTimer).toBe(2);
+    expect(state.boss!.summonTimer).toBe(3);
     expect(summonCount(state)).toBe(1);
     // Another hit inside phase 2: attack 10 deals 7, halved to 3 while the summon lives (40 -> 37 HP).
     const after = withPlayer(state, { stats: { attack: 10 } });
     const hit = attack(after, bossOf(after).id);
     expect(bossOf(hit).hp).toBe(37);
     expect(hit.boss!.phase).toBe(2);
-    expect(hit.boss!.summonTimer).toBe(2);
+    expect(hit.boss!.summonTimer).toBe(3);
     expect(countLines(hit, PHASE_2_LINE)).toBe(0);
   });
 });
@@ -462,14 +464,18 @@ describe('phase 1: the cross lock (4.4)', () => {
 });
 
 describe('phase 2: summons (4.4)', () => {
-  it('summons every 3 actions: on action 1, then action 4, with the timer cycling 0 -> 2 -> 1 -> 0', () => {
+  // Step 6 adjustment package 3 (approved 2026-12-12): summon cycle 3 -> 4 actions.
+  it('summons every 4 actions: on action 1, then action 5, with the timer cycling 0 -> 3 -> 2 -> 1 -> 0', () => {
     let state = sturdy(openFight({ x: 2, y: 5 }, { phase: 2, summonTimer: 0 }));
     state = runEnemyPhase(state);
     expect(summonCount(state)).toBe(1);
-    expect(state.boss!.summonTimer).toBe(2);
+    expect(state.boss!.summonTimer).toBe(3);
     expect(countLines(state, BOSS_SUMMON_MESSAGE)).toBe(1);
     // The summon spawns on the free adjacent tile with the smallest y, then smallest x: (7, 4).
     expect(state.enemies.find((enemy) => enemy.summoned)!.position).toEqual({ x: 7, y: 4 });
+    state = runEnemyPhase(state);
+    expect(summonCount(state)).toBe(1);
+    expect(state.boss!.summonTimer).toBe(2);
     state = runEnemyPhase(state);
     expect(summonCount(state)).toBe(1);
     expect(state.boss!.summonTimer).toBe(1);
@@ -478,7 +484,7 @@ describe('phase 2: summons (4.4)', () => {
     expect(state.boss!.summonTimer).toBe(0);
     state = runEnemyPhase(state);
     expect(summonCount(state)).toBe(2);
-    expect(state.boss!.summonTimer).toBe(2);
+    expect(state.boss!.summonTimer).toBe(3);
     expect(countLines(state, BOSS_SUMMON_MESSAGE)).toBe(2);
   });
 
@@ -489,13 +495,14 @@ describe('phase 2: summons (4.4)', () => {
     expect(summonCount(state)).toBe(2);
     const after = runEnemyPhase(state);
     expect(summonCount(after)).toBe(2);
-    expect(after.boss!.summonTimer).toBe(2);
+    // Step 6 adjustment package 3 (approved 2026-12-12): timer resets to 3 (4-action cycle).
+    expect(after.boss!.summonTimer).toBe(3);
     expect(countLines(after, BOSS_SUMMON_MESSAGE)).toBe(0);
     // The timer keeps cycling even with the cap reached.
     const second = runEnemyPhase(after);
-    expect(second.boss!.summonTimer).toBe(1);
+    expect(second.boss!.summonTimer).toBe(2);
     const third = runEnemyPhase(second);
-    expect(third.boss!.summonTimer).toBe(0);
+    expect(third.boss!.summonTimer).toBe(1);
     expect(summonCount(third)).toBe(2);
   });
 
@@ -505,7 +512,8 @@ describe('phase 2: summons (4.4)', () => {
     const state = withBoss(onMap(map, { x: 1, y: 1 }), { x: 3, y: 1 }, { dormant: false, phase: 2, summonTimer: 0 });
     const after = runEnemyPhase(state);
     expect(summonCount(after)).toBe(0);
-    expect(after.boss!.summonTimer).toBe(2);
+    // Step 6 adjustment package 3 (approved 2026-12-12): timer resets to 3 (4-action cycle).
+    expect(after.boss!.summonTimer).toBe(3);
     expect(countLines(after, BOSS_SUMMON_MESSAGE)).toBe(0);
   });
 

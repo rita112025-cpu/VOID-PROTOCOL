@@ -1,10 +1,10 @@
-# VOID PROTOCOL — 數值平衡紀錄（Phase 3 步驟 6）
+# VOID PROTOCOL — 數值平衡紀錄（Phase 3 步驟 6、Phase 4 步驟 6）
 
 ## 怎麼產生
 
 - 指令：`npm run balance`（`vitest run --config vitest.balance.config.ts --reporter=verbose`）。完整模擬在 `tests/sim/full.balance.ts`，機器人在 `tests/sim/bots.ts`，執行器與統計在 `tests/sim/simulate.ts`。
 - 數字表格由 vitest 用 `toMatchFileSnapshot` 寫進 [`docs/balance/summary.md`](balance/summary.md)，**不是手抄**。數值改動後要用 `npm run balance -- -u` 更新；沒更新時 `npm run balance` 會因為表格不符而失敗。
-- 範圍：seed 1～200，第 1 層。「到達」指走進出口房間（出口在 Phase 4 有 Boss 之前一直鎖著）。
+- 範圍：seed 1～200，第 1 層。「到達」指走進出口房間（出口在 Boss 擊敗前一直鎖著）；Phase 4 目標表另外用打到真正 `won`／`lost` 的量測執行器（`tests/sim/step6Baseline.ts`），同樣是 seed 1～200。
 - 預設 `npm test` 只跑冒煙版（`tests/SimSmoke.test.ts`：10 個 seed × 3 個機器人）。機器人的關鍵決策另有單元測試（`tests/SimBots.test.ts`）。
 - 實測耗時：一次 `npm run balance` 約 25～35 秒（3 個機器人 × 200 seed，加上 5 種武器 × 200 seed 的比較）。
 
@@ -83,5 +83,58 @@
 
 ### 延後項目（延後到 Phase 4，不是結案）
 
-- **武器存活率差距**：Assault Rifle 開局裝備時只被打倒 4／200，其他武器 17～36／200。D14 的武器比較只看清場回合數（使用者決定），存活率差距留到 Phase 4 再看。
-- **Railgun 搭配 3 級 Power Strike**：(5 + 9) × 4 = 56 點、只花 5 點能源。第 1 層很少到 3 級技能，第 1 層敵人最高 HP 16，看不出影響；Phase 4 有 Boss 的 HP 之後用專門場景評估。
+- **武器存活率差距**：Assault Rifle 開局裝備時只被打倒 4／200，其他武器 17～36／200。D14 的武器比較只看清場回合數（使用者決定），存活率差距留到 Phase 4 再看。（Phase 4 步驟 6 已評估，見下方。）
+- **Railgun 搭配 3 級 Power Strike**：(5 + 9) × 4 = 56 點、只花 5 點能源。第 1 層很少到 3 級技能，第 1 層敵人最高 HP 16，看不出影響；Phase 4 有 Boss 的 HP 之後用專門場景評估。（Phase 4 步驟 6 已評估並調整，見下方。）
+
+## Phase 4 步驟 6：事件與 Boss 的平衡（2026-12-12 定案）
+
+記錄日期 2026-12-12。做法照計畫：先量基準、提案、經使用者核准才調整（調整包 1、2、3 分三次核准），最後使用者決定保留主要目標全守的配置並修訂次要目標。普通敵人數值表與玩家四個基礎數值都沒有動；Boss HP／防禦／傷害、武器數值、事件數值也維持原值。
+
+量測方法：主流程每種機器人種子 1～1000、打到真正的 `won`／`lost`（`tests/sim/step6Baseline.ts`，opt-in 指令見該檔註解）；Boss 隔離場景每種配置種子 1～200（1 級、滿資源、Boss 房門口、無防具／消耗品）。機器人策略先補齊到像認真玩家：目標改為 Boss 優先於出口、躲十字鎖定、先清召喚物、過載撤退、Guardian 防禦姿態時不硬打、補用原本不用的消耗品。事件選擇維持保守規則，所以「事件死亡 0」不能證明事件無害。
+
+### 目標（使用者核准，2026-12-12）
+
+主要代理是 Looter（搜刮、裝備、治療後挑戰 Boss）；Explorer（不搜刮直衝）與 Fighter（先清普通敵人、常徒手）是刻意極端的探針。
+
+| 目標 | 基準 | 定案配置 | 是否達成 |
+|---|---:|---:|---|
+| Looter 勝率 35%～45% | 22.0% | 43.5%（合併 5,000 局 44.10%，95% CI 42.7～45.5） | 達成 |
+| Looter 進入 Boss 房 ≥ 65% | 50.9% | 84.7% | 達成 |
+| Looter 擊敗 Guardian ≥ 65% | 51.0% | 79.1% | 達成 |
+| Looter 死於 Guardian ≤ 15% | 25.0% | 9.0% | 達成 |
+| Looter 窒息死亡 ≤ 4%（原訂 ≤ 2%，收尾時修訂） | 3.2% | 3.4%（合併 5,000 局 3.42%） | 修訂後達成 |
+| Explorer 進入 Boss 房 ≥ 10%（原訂 25%～40%，收尾時改探針下限） | 2.2% | 14.8% | 修訂後達成 |
+| Fighter 勝率 ≥ 2%（原訂 5%～10%，收尾時改探針下限） | 0.4% | 2.3% | 修訂後達成 |
+
+### 最終配置（相對 Phase 4 步驟 0～5 的原值）
+
+| 常數 | 原值 | 定案值 | 理由 |
+|---|---:|---:|---|
+| Elite Guardian HP | 30 | 25 | Guardian 是最大單一死因（基準 Looter 25.0%）；HP 24 時 Looter 會衝破勝率上限，回收至 25 |
+| Elite Guardian 防禦 | 3 | 2 | 徒手／低傷武器打 Guardian 每擊只剩 1～2 點，是 Explorer／Fighter 的瓶頸 |
+| Elite Guardian 攻擊 | 7 | 6 | 讓到達 Boss 房時 HP 更高，減少「還沒見到 Boss 就殘血」 |
+| Guardian 防禦姿態週期（`GUARD_CYCLE`） | 3 | 4 | 減少姿態等待與拉鋸的氧氣消耗 |
+| Boss 啟動條件 | Boss 房內，或視線內距離 ≤ 8 | 只在玩家進入 Boss 房時啟動 | 基準中 Boss 常在房外、與 Guardian 交戰時就啟動形成雙重夾擊（Looter 啟動率 86.6%、進房只有 50.9%）；改後 Boss 第一階段死亡歸零，Boss 戰回到設計場景 |
+| Boss 召喚週期（`BOSS_SUMMON_CYCLE`） | 每 3 行動 | 每 4 行動 | 縮小普通武器差距：隔離場景 Energy Blade 0／200 → 73／200、Plasma Pistol 0／200 → 6／200 |
+| Power Strike 3 級倍率 | 4 | 3 | Railgun 組合一擊 53 → 39，消除斷崖（見下） |
+| Power Strike 3 級能量 | 5 | 4 | 倍率降為 3 後 3 級與 2 級完全相同、升級無收益；能量少 1 讓 3 級嚴格優於 2 級 |
+
+### 為什麼次要目標要修訂（取捨的量化證明）
+
+調整包 3 迭代九輪後證明：原訂次要目標與主要目標衝突，在核准手段內不可達。
+
+- **Explorer 進房 25%**：進房只受 Guardian 與普通敵人影響，Guardian 槓桿全開也只有 14.9%；普通敵人數值表依限制不可動。
+- **Fighter 勝率 5%**：調整包 3 全部手段同時全開（Guardian HP 24／防禦 2、Boss HP 75、召喚週期 4、Railgun 能量 2、Pistol +3、Blade +5）也只有 4.5%，且 Looter 勝率衝到 66.5%。Fighter 主要死於普通敵人（約 44%）與 Guardian，放寬 Boss 救不了它。
+- **窒息 ≤ 2%**：唯一有效的槓桿是 Railgun 能量 3 → 2（窒息 3.4% → 1.8%），但 Looter 勝率同步升到合併 5,000 局 47.02%（CI 整段在 45% 上限之上，不是量測噪音）。窒息局多為乾 Railgun／徒手在 Boss 第一階段拉鋸上百回合，氧氣瓶加量完全無效。
+
+使用者因此決定保留主要目標全守的配置，次要目標修訂為上表的值，Explorer／Fighter 接受探針定位（只看下限與趨勢，不當硬門檻）。
+
+### Phase 3 延後項目的結案
+
+- **Assault Rifle**：隔離場景仍是唯一能單獨擊敗 Boss 的普通武器（200／200），但固定只剩 3 HP、承受 27 點傷害；完整流程中 Looter 帶它進 Boss 房勝率最高但不是必勝。結論是不單獨削弱它，改以放寬 Guardian／召喚週期縮小差距（Energy Blade、Plasma Pistol 已能偶爾 solo）。武器分工被接受：不是每種普通武器都要能在 1 級無裝備下 solo Boss。
+- **Railgun + 3 級 Power Strike**：基準是第 3 回合擊殺、0 傷害、跳過第三階段（200／200 無傷）。倍率 4 → 3 後：中位第 4 回合擊殺、剩 HP 中位 21、無傷 14／200（7%）、全數經歷第三階段。斷崖消除。
+- **13.13 遠程無傷**：普通遠程武器（Plasma Pistol、Assault Rifle、Railgun）單獨使用時隔離場景無傷比例皆 0%；只有武器＋技能組合出現無傷獲勝，現為 7%。指標分開看普通遠程武器與組合，並同時看擊殺回合與是否跳過階段。
+
+### D14 斷言的更新（步驟 6 收尾，2026-12-12 核准）
+
+舊 D14 的「到達出口房」是 Phase 3 語意（出口在 Boss 擊敗前鎖著），`tests/sim/full.balance.ts` 的斷言改為上表的 Phase 4 目標，用同一個 200 seed 範圍、打到 `won`／`lost` 的量測執行器。權威量測是 1,000～5,000 局，200 局的抽樣噪音較大，靠近邊界的門檻留餘裕：Looter 勝率斷言 30%～50%（目標 35%～45%，200 局實測 45.5%）、窒息斷言 ≤ 6%（修訂目標 ≤ 4%，200 局實測 3.5%）、Fighter 勝率斷言 ≥ 1.5%（探針下限 ≥ 2%，200 局實測 3.5%）；其餘門檻（進 Boss 房、擊敗 Guardian、死於 Guardian、Explorer 進房）離實測值夠遠，直接用目標值。Looter 平均等級 ≥ 1.9 與武器清場回合差距 ≤ 30% 兩個 D14 目標保留。`docs/balance/summary.md` 已用 `npm run balance -- -u` 重新產生，並新增 Phase 4 目標表。

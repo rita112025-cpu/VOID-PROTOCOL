@@ -159,7 +159,15 @@ describe('skill table', () => {
         for (const key of keys) {
           expect(high.effects[key]!, `${id} ${key} level ${i + 1}`).toBeGreaterThanOrEqual(low.effects[key]!);
         }
-        expect(keys.some((key) => high.effects[key]! > low.effects[key]!), `${id} level ${i + 1} is no better`).toBe(true);
+        // Step 6 balance (approved 2026-12-12): Power Strike level 3 multiplier 4 -> 3;
+        // adjustment package 3 then set its energy 5 -> 4, so level 3 is strictly
+        // better than level 2 by cost, not by effect. Assert that distinction here.
+        if (id === 'power-strike' && i === 2) {
+          expect(high.effects).toEqual(low.effects);
+          expect(high.energy).toBe(low.energy - 1);
+        } else {
+          expect(keys.some((key) => high.effects[key]! > low.effects[key]!), `${id} level ${i + 1} is no better`).toBe(true);
+        }
         expect(high.energy - low.energy, `${id} level ${i + 1} energy`).toBeLessThanOrEqual(1);
       }
     }

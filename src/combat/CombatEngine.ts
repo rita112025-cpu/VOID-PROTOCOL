@@ -44,8 +44,6 @@ export function damageToEnemy(target: Enemy, damage: number): number {
  * `hitBoss`, so the order of 4.3 is the same everywhere.
  */
 
-/** Distance at or under which the dormant boss wakes when it can see the player (4.1). */
-export const BOSS_ACTIVATION_RANGE = 8;
 /** Damage of the phase 1 and 2 cross-lock shot (4.4). */
 export const BOSS_SHOT_DAMAGE = 8;
 /** Damage of the phase 3 melee hit on an adjacent player (4.4). */
@@ -62,10 +60,12 @@ export const BOSS_BLAST_OUTER_RANGE = 6;
 export const BOSS_OVERLOAD_CYCLE = 4;
 /**
  * What `summonTimer` is set to after a summon: it counts the actions until the
- * next one, so summons happen every 3 actions (2, 1, 0, summon). Entering
+ * next one, so summons happen every 4 actions (3, 2, 1, 0, summon). Entering
  * phase 2 sets it to 0, so the next action summons (4.4).
+ * Step 6 adjustment package 3 (approved 2026-12-12): cycle 3 -> 4 actions, to
+ * cut summon deaths and shorten phase 2 (suffocation) without lowering boss HP.
  */
-export const BOSS_SUMMON_CYCLE = 2;
+export const BOSS_SUMMON_CYCLE = 3;
 
 /** Log line when the dormant boss wakes. */
 export const BOSS_ACTIVATES_MESSAGE = 'CORE OVERSEER 啟動了。';
@@ -361,9 +361,10 @@ export function runEnemyPhase(state: GameState): GameState {
 }
 
 /**
- * The dormant boss wakes when the player stands in the boss room, or the boss
- * can see the player at distance 8 or less. Once awake it never goes dormant
- * again. (docs/PHASE4_PLAN.md 4.1)
+ * The dormant boss wakes when the player stands in the boss room. Once awake it
+ * never goes dormant again. (docs/PHASE4_PLAN.md 4.1; step 6 balance, approved
+ * 2026-12-12: originally it also woke on sight within distance 8, which too often
+ * meant waking mid-Guardian-fight outside the room, so activation is room-only.)
  */
 function activateBoss(state: GameState): GameState {
   const boss = state.boss;
@@ -371,10 +372,7 @@ function activateBoss(state: GameState): GameState {
   const overseer = state.enemies.find((enemy) => enemy.id === boss.enemyId);
   if (overseer === undefined) return state;
   const inRoom = roomContains(getRoom(state.map, state.map.bossRoomId), state.player.position);
-  const inSight =
-    manhattan(overseer.position, state.player.position) <= BOSS_ACTIVATION_RANGE &&
-    hasLineOfSight(state.map, overseer.position, state.player.position);
-  if (!inRoom && !inSight) return state;
+  if (!inRoom) return state;
   const next = { ...state, boss: { ...boss, dormant: false } };
   return { ...next, log: appendLog(next, BOSS_ACTIVATES_MESSAGE) };
 }
@@ -445,7 +443,7 @@ function summonTile(state: GameState, bossPos: Position): Position | null {
 }
 
 /**
- * The phase 2 summon (4.4): every 3 actions one Security Drone appears on a
+ * The phase 2 summon (4.4): every 4 actions one Security Drone appears on a
  * free floor tile next to the boss, at most two alive at once. When the cap is
  * reached or there is no tile, the summon is skipped but the timer resets all
  * the same. The drone gives no experience and drops nothing (see defeatEnemy).
