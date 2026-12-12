@@ -9,9 +9,12 @@
  * the old D14 "reached the exit room" targets are Phase 3 semantics (the exit
  * is locked until the Boss falls), so they are replaced by the Phase 4 targets
  * measured in step 6 (Looter as the main proxy; Explorer/Fighter are probes).
- * The authoritative measurements ran 1,000-5,000 seeds; this file keeps its
- * 200-seed scope, so thresholds near a boundary carry sampling margin (noted
- * per target below). The Looter level and weapon-spread D14 targets stay.
+ * The authoritative targets come from 1,000-5,000-seed measurements. This file
+ * plays the same fixed 200 seeds every time, so its result is a deterministic
+ * number with no sampling error: it is a regression guard around the measured
+ * 200-seed values, not a re-measurement of the target (step 6 review, point 2;
+ * tightened with the user's approval 2026-12-12). The Looter level and
+ * weapon-spread D14 targets stay.
  */
 import { describe, expect, it } from 'vitest';
 import { startRun } from '../../src/core/GameEngine';
@@ -31,24 +34,27 @@ const MAX_UNFINISHED_PERCENT = 2;
  * docs/BALANCE.md "Phase 4 步驟 6"): main targets for the Looter proxy, plus
  * revised secondary targets (suffocation <= 4%, Explorer boss-room probe
  * floor >= 10%, Fighter win probe floor >= 2%). Those were verified on
- * 1,000-5,000 seeds; at this file's 200 seeds the win-rate band, the
- * suffocation cap and the Fighter floor are widened for sampling noise
- * (200-seed values when approved: Looter won 45.5%, suffocated 3.5%,
- * Fighter won 3.5%). The level and weapon-spread targets are the surviving
- * D14 targets from step 6b.
+ * 1,000-5,000 seeds. The authoritative target is the 1,000-5,000-seed
+ * measurement; this file is the 200-seed regression guard, so the three
+ * values that sit near their boundary use the target itself as the edge
+ * (200-seed values after the step 6 review fix: Looter won 44.5%,
+ * suffocated 3.5%, Fighter won 3.5%): a drop of two points in the Looter
+ * win rate, or one more suffocation, is now seen. The level and
+ * weapon-spread targets are the surviving D14 targets from step 6b.
  */
 export const TARGETS = {
-  // Phase 4 main targets (step 6): Looter win rate 35-45% at 1,000+ seeds.
-  looterWinMinPercent: 30,
-  looterWinMaxPercent: 50,
+  // Phase 4 main targets (step 6): Looter win rate 35-45% at 1,000+ seeds; 44.5% on these 200 seeds, so the
+  // guard is 42.5-45% (the upper edge is the authoritative maximum).
+  looterWinMinPercent: 42.5,
+  looterWinMaxPercent: 45,
   looterBossRoomMinPercent: 65,
   looterGuardianDefeatedMinPercent: 65,
   looterDiedToGuardianMaxPercent: 15,
-  // Revised secondary targets (step 6 wrap-up): suffocation <= 4% at 5,000 seeds.
-  looterSuffocatedMaxPercent: 6,
+  // Revised secondary targets (step 6 wrap-up): suffocation <= 4% (3.5% on these 200 seeds).
+  looterSuffocatedMaxPercent: 4,
   explorerBossRoomMinPercent: 10,
-  // Fighter probe floor >= 2% at 1,000 seeds.
-  fighterWinMinPercent: 1.5,
+  // Fighter probe floor >= 2% (3.5% on these 200 seeds).
+  fighterWinMinPercent: 2,
   // Surviving D14 targets (step 6b).
   looterAverageLevelMin: 1.9,
   weaponClearSpreadMaxPercent: 30,
@@ -245,8 +251,8 @@ describe('balance (Phase 4 step 6 numbers)', () => {
   // Phase 4 step 6 wrap-up (approved 2026-12-12): replaces the D14
   // "Looter reaches the exit room >= 70%" assertion; the exit is locked until
   // the Boss falls, so the win rate is the Phase 4 target (35-45% at
-  // 1,000+ seeds; widened here for 200-seed sampling noise).
-  it('Phase 4: the Looter (main proxy) wins 30%..50% of the runs (target 35-45%)', () => {
+  // 1,000+ seeds). These 200 seeds are fixed, so the guard is narrow.
+  it('Phase 4: the Looter (main proxy) wins 42.5%..45% of the runs (target 35-45%; 44.5% on these seeds)', () => {
     const won = measuredPercent('looter', (r) => r.outcome === 'won');
     expect(won).toBeGreaterThanOrEqual(TARGETS.looterWinMinPercent);
     expect(won).toBeLessThanOrEqual(TARGETS.looterWinMaxPercent);
@@ -262,8 +268,8 @@ describe('balance (Phase 4 step 6 numbers)', () => {
 
   // Phase 4 step 6 wrap-up (approved 2026-12-12): revised secondary target,
   // Looter suffocation <= 4% (verified 3.42% on 5,000 seeds); replaces the
-  // D14 Explorer-suffocation assertion. Cap widened for 200-seed noise.
-  it('Phase 4: oxygen is pressure, not the main killer: the Looter suffocates in at most 6% (revised target 4%)', () => {
+  // D14 Explorer-suffocation assertion. The cap is the target itself.
+  it('Phase 4: oxygen is pressure, not the main killer: the Looter suffocates in at most 4%', () => {
     expect(measuredPercent('looter', (r) => r.deathCause === 'suffocation')).toBeLessThanOrEqual(TARGETS.looterSuffocatedMaxPercent);
   });
 
@@ -275,9 +281,8 @@ describe('balance (Phase 4 step 6 numbers)', () => {
   });
 
   // Phase 4 step 6 wrap-up (approved 2026-12-12): Fighter is a clear-the-floor
-  // probe; revised target is a win-rate floor >= 2% at 1,000 seeds, widened
-  // here for 200-seed sampling noise.
-  it('Phase 4: the Fighter probe wins at least 1.5% of the runs (revised floor 2%)', () => {
+  // probe; revised target is a win-rate floor >= 2%, used as is.
+  it('Phase 4: the Fighter probe wins at least 2% of the runs', () => {
     expect(measuredPercent('fighter', (r) => r.outcome === 'won')).toBeGreaterThanOrEqual(TARGETS.fighterWinMinPercent);
   });
 

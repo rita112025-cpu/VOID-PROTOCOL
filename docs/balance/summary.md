@@ -9,7 +9,7 @@ Played to the real won/lost state (step 6 measurement runner). Targets: Looter w
 | bot | won | reached boss room | Guardian defeated | died to Guardian | suffocated |
 |---|---|---|---|---|---|
 | explorer | 0% | 17.5% | 16% | 52% | 0% |
-| looter | 45.5% | 87% | 83% | 5.5% | 3.5% |
+| looter | 44.5% | 87% | 83% | 5.5% | 3.5% |
 | fighter | 3.5% | 32% | 32% | 26% | 3% |
 
 ## Bots
@@ -17,7 +17,7 @@ Played to the real won/lost state (step 6 measurement runner). Targets: Looter w
 | bot | runs | reached exit room | lost to enemy | suffocated | lost to event | stuck | turn limit | turns median / p90 | oxygen on arrival median / p10 | HP on arrival median | final levels | kills per run |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | explorer | 200 | 26% | 74% | 0% | 0% | 0% | 0% | 15 / 29 | 47 / 42 | 18 | 1:102 2:72 3:26 | 1.50 |
-| looter | 200 | 60% | 38.5% | 1.5% | 0% | 0% | 0% | 28 / 51 | 42 / 28 | 22 | 1:25 2:54 3:112 4:9 | 3.68 |
+| looter | 200 | 59% | 39.5% | 1.5% | 0% | 0% | 0% | 28 / 50 | 43 / 28 | 22 | 1:25 2:54 3:112 4:9 | 3.69 |
 | fighter | 200 | 19% | 78.5% | 2.5% | 0% | 0% | 0% | 20 / 48 | 41 / 28 | 15 | 1:31 2:65 3:89 4:15 | 3.79 |
 
 ## Weapons
@@ -45,7 +45,7 @@ Report only (no assertion). Bots as in the Bots table; weapons = the Fighter equ
 | fighter + plasma-pistol | 200 | 47.5% | 20 | 35.5% |
 | fighter + assault-rifle | 200 | 60% | 19 | 15% |
 | fighter + energy-blade | 200 | 57% | 19 | 16% |
-| fighter + railgun | 200 | 43.5% | 14 | 11.5% |
+| fighter + railgun | 200 | 43.5% | 14 | 12% |
 
 ## Items the Looter picked up
 

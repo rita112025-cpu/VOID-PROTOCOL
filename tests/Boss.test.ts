@@ -225,6 +225,44 @@ describe('generation and activation (4.1)', () => {
     expect(runEnemyPhase(blocked).log).toEqual(blocked.log);
   });
 
+  // Step 6 review (point 1): "wake only when the player stands in the room" must not make a boss that is being shot
+  // from outside harmless. A hit wakes it in the same action, so the boss answers in the next enemy phase.
+  it('a hit from outside the room wakes the boss in the same action, and it acts in the next enemy phase', () => {
+    const map = openMap();
+    const bossPos = roomCenter(getRoom(map, map.bossRoomId));
+    const outside = { x: 5, y: 5 };
+    const dormant = sturdy(withPlayer(withBoss(onMap(map, outside), bossPos), { equipment: { weapon: 'railgun' } }));
+    expect(dormant.boss!.dormant).toBe(true);
+    const target = bossOf(dormant);
+
+    const hit = attack(dormant, target.id);
+    expect(bossOf(hit).hp).toBeLessThan(target.hp);
+    expect(hit.boss!.dormant).toBe(false);
+    expect(countLines(hit, BOSS_ACTIVATES_MESSAGE)).toBe(1);
+
+    const answered = endTurn(hit);
+    expect(answered.boss!.telegraph).not.toBeNull();
+    expect(countLines(answered, BOSS_ACTIVATES_MESSAGE)).toBe(1);
+  });
+
+  it('a skill hit from outside the room wakes it too (Power Strike), and a wake-up is logged once', () => {
+    const map = openMap();
+    const bossPos = roomCenter(getRoom(map, map.bossRoomId));
+    const state = sturdy(
+      withPlayer(withBoss(onMap(map, { x: 5, y: 5 }), bossPos), {
+        equipment: { weapon: 'railgun' },
+        skills: [{ id: 'power-strike', level: 1 }],
+        stats: { energy: 20 },
+      }),
+    );
+    const hit = applyAction(state, { type: 'useSkill', skill: 'power-strike', targetId: bossOf(state).id });
+    expect(bossOf(hit).hp).toBeLessThan(bossOf(state).hp);
+    expect(hit.boss!.dormant).toBe(false);
+    expect(countLines(hit, BOSS_ACTIVATES_MESSAGE)).toBe(1);
+    const again = attack(hit, bossOf(hit).id);
+    expect(countLines(again, BOSS_ACTIVATES_MESSAGE)).toBe(1);
+  });
+
   it('activation happens once: a second enemy phase does not log it again', () => {
     // Step 6 balance: the player must stand in the boss room to wake it (was: sight within 8).
     const state = openFight({ x: 6, y: 4 }, { dormant: true });

@@ -117,6 +117,15 @@ export interface BossHit {
  * there is no experience and no drop. Never mutates `state`.
  */
 export function hitBoss(state: GameState, target: Enemy, damage: number): BossHit {
+  // A boss that is hit wakes in the same action (step 6 review, point 1): waking only when the player stands in
+  // the room must not leave a boss shot from outside the room harmless. A killing hit needs no wake-up line.
+  const sleeping = state.boss !== null && state.boss.dormant;
+  const awake: GameState = sleeping ? { ...state, boss: { ...state.boss!, dormant: false } } : state;
+  const result = resolveBossHit(awake, target, damage);
+  return sleeping && !result.defeated ? { ...result, notes: [BOSS_ACTIVATES_MESSAGE, ...result.notes] } : result;
+}
+
+function resolveBossHit(state: GameState, target: Enemy, damage: number): BossHit {
   const boss = state.boss;
   const halved = boss !== null && boss.phase === 2 && state.enemies.some((enemy) => enemy.summoned);
   const dealt = halved ? Math.max(MIN_DAMAGE, Math.floor(damage / 2)) : damage;
