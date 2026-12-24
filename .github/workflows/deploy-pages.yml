@@ -25,6 +25,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm test
       # `npm run build` runs `tsc && vite build`.
       - run: npm run build
       - uses: actions/configure-pages@v5
