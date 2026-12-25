@@ -1,0 +1,56 @@
+import type { GameState } from '../core/GameState';
+import { SKILL_DEFS } from '../data/skills';
+import { ARMOR_DEFS, CHIP_DEFS, WEAPON_DEFS } from '../data/weapons';
+import type { RunRecord } from '../systems/ProgressSchema';
+import type { RecordResult } from '../systems/ProgressStore';
+import type { RunInfo } from '../systems/SaveSystem';
+import { defeatTitle, winSummary } from './playerView';
+import { describeRecordFailure } from './runResult';
+
+export interface ResultView {
+  won: boolean;
+  title: string;
+  /** Label and value, in the order shown. */
+  rows: ReadonlyArray<readonly [string, string]>;
+}
+
+const NONE = '無';
+
+/** What the end-of-run dialog says about a finished run, or null while it is still being played. */
+export function resultView(state: GameState): ResultView | null {
+  if (state.status === 'playing') return null;
+  const { turn, seed, level } = winSummary(state);
+  const { equipment, skills } = state.player;
+  const won = state.status === 'won';
+  return {
+    won,
+    title: won ? '成功脫離太空站' : defeatTitle(state.lostReason),
+    rows: [
+      ['回合', String(turn)],
+      ['等級', `Lv ${level}`],
+      ['武器', equipment.weapon === null ? NONE : WEAPON_DEFS[equipment.weapon].name],
+      ['防具', equipment.armor === null ? NONE : ARMOR_DEFS[equipment.armor].name],
+      ['晶片', equipment.chip === null ? NONE : CHIP_DEFS[equipment.chip].name],
+      ['技能', skills.length === 0 ? NONE : skills.map((skill) => `${SKILL_DEFS[skill.id].name} Lv ${skill.level}`).join('、')],
+      ['Seed', seed],
+    ],
+  };
+}
+
+/**
+ * True when this win is on record and took fewer turns than every other
+ * recorded win (so a first win counts and a tie does not). Compares by run id,
+ * so asking again after the run was recorded gives the same answer.
+ */
+export function isFewestTurnsWin(runs: readonly RunRecord[], runId: string, state: GameState): boolean {
+  if (state.status !== 'won') return false;
+  const own = runs.find((run) => run.id === runId);
+  if (own === undefined || own.result !== 'won' || own.turns !== state.turn) return false;
+  return runs.every((run) => run.id === runId || run.result !== 'won' || run.turns > own.turns);
+}
+
+/** Why this finished run is missing from the records, or null when it is not. */
+export function missingRecordNotice(run: RunInfo | undefined, result: RecordResult | null): string | null {
+  if (run === undefined) return '這一局在更新前開始，不列入紀錄。';
+  return result === null || result.ok ? null : describeRecordFailure(result);
+}

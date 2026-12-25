@@ -5,6 +5,7 @@ import { GameScreen } from './components/GameScreen';
 import { MainMenu, type MenuSaves } from './components/MainMenu';
 import { createBrowserProgressStore } from './platform/browserProgressStore';
 import { createBrowserSaveSystem } from './platform/browserSaveSystem';
+import { randomSeed } from './platform/randomSeed';
 import { newRunId } from './platform/runId';
 import type { RunInfo } from './systems/SaveSystem';
 import { MapGenerationError } from './world/MapGenerator';
@@ -55,6 +56,7 @@ export function App() {
       saveSystem={saveSystem}
       progressStore={progressStore}
       onRestart={startGame}
+      onNewGame={() => startGame(randomSeed())}
       onExit={() => {
         setSaves(readSaves());
         setGame(null);

@@ -1,5 +1,6 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import type { GameState } from '../core/GameState';
+import { randomSeed } from '../platform/randomSeed';
 import type { LoadResult, RunInfo } from '../systems/SaveSystem';
 import { ConfirmDialog } from './ConfirmDialog';
 import { resumable } from './resume';
@@ -16,12 +17,6 @@ interface MainMenuProps {
   onStart: (seed: string) => void;
   /** `run` comes from the same save as `state`; undefined when that save has none. */
   onContinue: (state: GameState, run: RunInfo | undefined) => void;
-}
-
-/** Only picks the default seed; everything after that is driven by RandomGenerator. */
-function randomSeed(): string {
-  const [value = 0] = crypto.getRandomValues(new Uint32Array(1));
-  return value.toString(36).toUpperCase().padStart(6, '0');
 }
 
 function runOf(result: LoadResult): RunInfo | undefined {

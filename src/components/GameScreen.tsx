@@ -5,7 +5,7 @@ import type { GameState } from '../core/GameState';
 import type { Position } from '../core/geometry';
 import { GameCanvas } from '../rendering/GameCanvas';
 import { autosaveOnChange } from '../systems/Autosave';
-import type { ProgressStore } from '../systems/ProgressStore';
+import type { ProgressStore, RecordResult } from '../systems/ProgressStore';
 import { savesForRun, type RunInfo, type SaveResult, type SaveSystem } from '../systems/SaveSystem';
 import { CombatPanel } from './CombatPanel';
 import { EquipmentPanel, InventoryPanel } from './InventoryPanel';
@@ -16,8 +16,9 @@ import { keyToIntent, type KeyTarget } from './input';
 import { LevelUpDialog } from './LevelUpDialog';
 import { canSaveManually, saveManually } from './manualSave';
 import { EVENT_OPTIONS } from '../data/events';
-import { defeatTitle, winSummary } from './playerView';
-import { describeRecordFailure, recordFinishedRun } from './runResult';
+import { ResultDialog } from './ResultDialog';
+import { isFewestTurnsWin, missingRecordNotice, resultView } from './resultView';
+import { recordFinishedRun } from './runResult';
 import { SkillPanel } from './SkillPanel';
 import { offerOptions } from './skillView';
 import { groupLog } from './logView';
@@ -49,14 +50,20 @@ interface GameScreenProps {
   onExit: () => void;
   /** Start a fresh run with this seed (used after the player is down). */
   onRestart: (seed: string) => void;
+  /** Start a fresh run with a random seed; the button is left out without it. */
+  onNewGame?: () => void;
 }
 
-export function GameScreen({ initialState, saveSystem, run, progressStore, onExit, onRestart }: GameScreenProps) {
+export function GameScreen({ initialState, saveSystem, run, progressStore, onExit, onRestart, onNewGame }: GameScreenProps) {
   const [state, dispatch] = useReducer(applyAction, initialState);
   const runSaves = useMemo(() => savesForRun(saveSystem, run), [saveSystem, run]);
   const [autosaveEnabled, setAutosaveEnabled] = useState(true);
   const [saveMessage, setSaveMessage] = useState<{ text: string; isError: boolean } | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  /** How recording the finished run went; null until it has ended (or when it has no id). */
+  const [recorded, setRecorded] = useState<{ result: RecordResult; newBest: boolean } | null>(null);
+  const [resultClosed, setResultClosed] = useState(false);
+  const closeResult = useCallback(() => setResultClosed(true), []);
   /** Last state known to match the auto slot (or the loaded state); autosave only fires on a real change from it. */
   const autosaveBaseline = useRef(initialState);
   /** Always the latest state, for key handlers that must not be re-registered on every change. */
@@ -83,9 +90,9 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
   useEffect(() => {
     if (progressStore === undefined) return;
     const result = recordFinishedRun(progressStore, state, run, Date.now());
-    if (result === null || result.ok) return;
-    const text = describeRecordFailure(result);
-    setSaveMessage((shown) => ({ text: shown?.isError ? `${shown.text}${text}` : text, isError: true }));
+    if (result === null || run === undefined) return;
+    const records = progressStore.load();
+    setRecorded({ result, newBest: records.kind === 'ok' && isFewestTurnsWin(records.runs, run.id, state) });
   }, [state, run, progressStore]);
 
   const act = useCallback((action: GameAction): void => {
@@ -134,6 +141,7 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
         else act({ type: 'chooseSkill', skill: stateRef.current.player.skillOffer![index]! });
         return;
       }
+      if (stateRef.current.status !== 'playing') return;
       const intent = keyToIntent(info);
       if (!intent) return;
       event.preventDefault();
@@ -156,27 +164,15 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
   };
 
   const recentLog = groupLog(state.log).slice(-8).reverse();
-  const lost = state.status === 'lost';
-  const won = state.status === 'won';
+  const ended = useMemo(() => resultView(state), [state]);
+  const resultOpen = ended !== null && !resultClosed;
   const offer = useMemo(() => (state.player.skillOffer === null ? null : offerOptions(state)), [state]);
   const eventRows = useMemo(() => eventOptions(state), [state]);
-  const win = useMemo(() => winSummary(state), [state]);
-  const gameOverRef = useRef<HTMLElement>(null);
-  const winRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLElement>(null);
   // The newest line is at the top: a log scrolled down earlier must not hide it.
   useEffect(() => {
     logRef.current?.scrollTo({ top: 0 });
   }, [state.log]);
-  // Bring the Game Over card into view when the run ends. Focus is left alone on purpose: a player still
-  // pressing Space to end turns must not restart the run by accident.
-  useEffect(() => {
-    if (lost) gameOverRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [lost]);
-  // Same for the victory card: scroll it into view, but do not move focus.
-  useEffect(() => {
-    if (won) winRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [won]);
 
   return (
     <>
@@ -184,7 +180,18 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
       <EventDialog kind={state.pendingEvent.kind} options={eventRows} onChoose={(option) => act({ type: 'chooseEvent', option })} />
     )}
     {offer && <LevelUpDialog level={state.player.stats.level} options={offer} onChoose={(skill) => act({ type: 'chooseSkill', skill })} />}
-    <div className="flex h-screen flex-col" inert={offer !== null || state.pendingEvent !== null}>
+    {resultOpen && (
+      <ResultDialog
+        view={ended}
+        newBest={recorded?.newBest ?? false}
+        notice={missingRecordNotice(run, recorded?.result ?? null)}
+        onRestart={() => onRestart(state.seed)}
+        onNewGame={onNewGame}
+        onClose={closeResult}
+        onExit={onExit}
+      />
+    )}
+    <div className="flex h-screen flex-col" inert={offer !== null || state.pendingEvent !== null || resultOpen}>
       <header className="flex items-center justify-between border-b border-cyan-900/60 px-4 py-2">
         <h1 className="font-bold tracking-[0.3em] text-cyan-300">VOID PROTOCOL</h1>
         <div className="flex gap-6 font-mono text-sm text-slate-400">
@@ -211,54 +218,18 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
 
         {/* Everything needed to decide a turn is pinned; only the gear block in the middle gives way and scrolls. */}
         <aside className="flex min-h-0 w-[22rem] shrink-0 flex-col gap-2 overflow-y-auto">
-          {/* The victory card comes first in the side panel, so its buttons are in view without scrolling. */}
-          {won && (
-            <section ref={winRef} className="shrink-0 rounded border border-teal-500 bg-teal-950/60 px-3 py-2" role="status" aria-label="勝利" data-testid="win-card">
-              <h2 className="font-bold text-teal-200">成功脫離太空站</h2>
-              <p className="mt-1 text-sm text-teal-100/80">
-                第 {win.turn} 回合 · Seed {win.seed} · Lv {win.level}
-              </p>
-              <div className="mt-2 grid grid-cols-[3fr_2fr] gap-2">
-                <button
-                  type="button"
-                  onClick={() => onRestart(state.seed)}
-                  className="rounded bg-teal-500 py-2 text-sm font-semibold text-slate-950 hover:bg-teal-400"
-                >
-                  以相同 Seed 重新開始
-                </button>
-                <button
-                  type="button"
-                  onClick={onExit}
-                  className="rounded border border-teal-400/60 py-2 text-sm text-teal-100 hover:bg-teal-900/50"
-                >
-                  回主選單
-                </button>
-              </div>
-            </section>
-          )}
-          {/* The Game Over card comes first in the side panel, so its buttons are in view without scrolling. */}
-          {lost && (
-            <section ref={gameOverRef} className="shrink-0 rounded border border-rose-600 bg-rose-950/60 px-3 py-2" role="alert" aria-label="遊戲結束" data-testid="game-over">
-              <h2 className="font-bold text-rose-200" data-testid="game-over-title">{defeatTitle(state.lostReason)}</h2>
-              <p className="mt-1 text-sm text-rose-100/80">
-                撐到第 {state.turn} 回合 · Seed {state.seed}
-              </p>
-              <div className="mt-2 grid grid-cols-[3fr_2fr] gap-2">
-                <button
-                  type="button"
-                  onClick={() => onRestart(state.seed)}
-                  className="rounded bg-rose-500 py-2 text-sm font-semibold text-slate-950 hover:bg-rose-400"
-                >
-                  以相同 Seed 重新開始
-                </button>
-                <button
-                  type="button"
-                  onClick={onExit}
-                  className="rounded border border-rose-400/60 py-2 text-sm text-rose-100 hover:bg-rose-900/50"
-                >
-                  回主選單
-                </button>
-              </div>
+          {ended && (
+            <section
+              className={`flex shrink-0 items-center justify-between gap-2 rounded border px-3 py-2 ${
+                ended.won ? 'border-teal-500 bg-teal-950/60 text-teal-200' : 'border-rose-600 bg-rose-950/60 text-rose-200'
+              }`}
+              aria-label="本局結果"
+              data-testid="result-line"
+            >
+              <span className="text-sm font-bold">{ended.title}</span>
+              <button type="button" onClick={() => setResultClosed(false)} className="rounded border border-current px-3 py-1 text-xs hover:bg-black/30">
+                看結算
+              </button>
             </section>
           )}
           <StatusPanel state={state} />
