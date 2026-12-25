@@ -1,4 +1,5 @@
 import type { BackupReason, LoadResult } from '../systems/SaveSystem';
+import { resumable } from './resume';
 
 /**
  * Player-facing wording for save problems. Pure functions so the wording
@@ -83,4 +84,14 @@ export function manualLoadPrompt(auto: LoadResult): ConfirmPrompt | null {
     };
   }
   return null;
+}
+
+/** Confirmation to show before a new game, or null when there is no auto save to continue from. */
+export function newGamePrompt(auto: LoadResult): ConfirmPrompt | null {
+  const state = resumable(auto);
+  if (state === null) return null;
+  return {
+    title: '開始新遊戲？',
+    message: `目前自動存檔：Seed ${state.seed}・第 ${state.turn} 回合。開始新遊戲後，第一次操作就會取代這份自動存檔，無法復原。手動存檔不受影響。`,
+  };
 }

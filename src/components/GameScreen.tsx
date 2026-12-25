@@ -13,6 +13,7 @@ import { EventDialog } from './EventDialog';
 import { eventOptions } from './eventView';
 import { keyToIntent, type KeyTarget } from './input';
 import { LevelUpDialog } from './LevelUpDialog';
+import { canSaveManually, saveManually } from './manualSave';
 import { EVENT_OPTIONS } from '../data/events';
 import { defeatTitle, winSummary } from './playerView';
 import { SkillPanel } from './SkillPanel';
@@ -84,7 +85,8 @@ export function GameScreen({ initialState, saveSystem, onExit, onRestart }: Game
   }, [act]);
 
   const handleManualSave = (): void => {
-    const result = saveSystem.save('manual', state);
+    const result = saveManually(saveSystem, state);
+    if (result === null) return;
     if (!result.ok) {
       setSaveMessage({ text: describeSaveFailure(result), isError: true });
       return;
@@ -146,6 +148,11 @@ export function GameScreen({ initialState, saveSystem, onExit, onRestart }: Game
   const win = useMemo(() => winSummary(state), [state]);
   const gameOverRef = useRef<HTMLElement>(null);
   const winRef = useRef<HTMLElement>(null);
+  const logRef = useRef<HTMLElement>(null);
+  // The newest line is at the top: a log scrolled down earlier must not hide it.
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: 0 });
+  }, [state.log]);
   // Bring the Game Over card into view when the run ends. Focus is left alone on purpose: a player still
   // pressing Space to end turns must not restart the run by accident.
   useEffect(() => {
@@ -180,19 +187,23 @@ export function GameScreen({ initialState, saveSystem, onExit, onRestart }: Game
       </header>
 
       <div className="flex min-h-0 flex-1 gap-4 p-4">
-        <div className="flex min-w-0 flex-1 items-start justify-center">
+        <div className="flex min-w-0 flex-1 flex-col items-center gap-2">
           <GameCanvas state={state} onTileClick={handleTileClick} />
+          <p className="text-xs text-slate-500">
+            方向鍵 / WASD 移動 · 空白鍵 / Enter 結束回合 · F 攻擊最近的敵人（也可點擊射程內的敵人）· 升級或事件出現時按 1～3 選擇 · 紅框出口需擊敗本層 Boss 後開啟
+          </p>
         </div>
 
-        <aside className="flex min-h-0 w-72 shrink-0 flex-col gap-3 overflow-y-auto pr-1">
+        {/* Everything needed to decide a turn is pinned; only the gear block in the middle gives way and scrolls. */}
+        <aside className="flex min-h-0 w-[22rem] shrink-0 flex-col gap-2 overflow-y-auto">
           {/* The victory card comes first in the side panel, so its buttons are in view without scrolling. */}
           {won && (
-            <section ref={winRef} className="rounded border border-teal-500 bg-teal-950/60 p-3" role="status" aria-label="勝利" data-testid="win-card">
+            <section ref={winRef} className="shrink-0 rounded border border-teal-500 bg-teal-950/60 px-3 py-2" role="status" aria-label="勝利" data-testid="win-card">
               <h2 className="font-bold text-teal-200">成功脫離太空站</h2>
               <p className="mt-1 text-sm text-teal-100/80">
                 第 {win.turn} 回合 · Seed {win.seed} · Lv {win.level}
               </p>
-              <div className="mt-3 grid gap-2">
+              <div className="mt-2 grid grid-cols-[3fr_2fr] gap-2">
                 <button
                   type="button"
                   onClick={() => onRestart(state.seed)}
@@ -212,12 +223,12 @@ export function GameScreen({ initialState, saveSystem, onExit, onRestart }: Game
           )}
           {/* The Game Over card comes first in the side panel, so its buttons are in view without scrolling. */}
           {lost && (
-            <section ref={gameOverRef} className="rounded border border-rose-600 bg-rose-950/60 p-3" role="alert" aria-label="遊戲結束" data-testid="game-over">
+            <section ref={gameOverRef} className="shrink-0 rounded border border-rose-600 bg-rose-950/60 px-3 py-2" role="alert" aria-label="遊戲結束" data-testid="game-over">
               <h2 className="font-bold text-rose-200" data-testid="game-over-title">{defeatTitle(state.lostReason)}</h2>
               <p className="mt-1 text-sm text-rose-100/80">
                 撐到第 {state.turn} 回合 · Seed {state.seed}
               </p>
-              <div className="mt-3 grid gap-2">
+              <div className="mt-2 grid grid-cols-[3fr_2fr] gap-2">
                 <button
                   type="button"
                   onClick={() => onRestart(state.seed)}
@@ -237,35 +248,14 @@ export function GameScreen({ initialState, saveSystem, onExit, onRestart }: Game
           )}
           <StatusPanel state={state} />
           <CombatPanel state={state} onAttack={(targetId) => act({ type: 'attack', targetId })} />
-          <EquipmentPanel state={state} onAction={act} />
-          <InventoryPanel state={state} onAction={act} />
-          <SkillPanel state={state} onAction={act} />
-
-          <button
-            type="button"
-            onClick={(event) => {
-              event.currentTarget.blur();
-              act({ type: 'endTurn' });
-            }}
-            disabled={state.status !== 'playing' || state.player.skillOffer !== null || state.pendingEvent !== null}
-            className="rounded bg-cyan-600 py-2 font-semibold tracking-widest text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
-          >
-            結束回合
-          </button>
-
-          <button
-            type="button"
-            onClick={(event) => {
-              event.currentTarget.blur();
-              handleManualSave();
-            }}
-            className="rounded border border-slate-600 py-2 text-sm tracking-widest text-slate-300 hover:border-cyan-500 hover:text-cyan-200"
-          >
-            手動存檔
-          </button>
+          <div className="min-h-12 flex-1 space-y-2 overflow-y-auto" data-testid="gear">
+            <EquipmentPanel state={state} onAction={act} />
+            <InventoryPanel state={state} onAction={act} />
+            <SkillPanel state={state} onAction={act} />
+          </div>
 
           {hint && (
-            <p role="status" className="rounded border border-amber-700 bg-amber-950/40 p-2 text-sm text-amber-200" data-testid="hint">
+            <p role="status" className="shrink-0 rounded border border-amber-700 bg-amber-950/40 px-2 py-1 text-xs text-amber-200" data-testid="hint">
               {hint}
             </p>
           )}
@@ -273,7 +263,8 @@ export function GameScreen({ initialState, saveSystem, onExit, onRestart }: Game
           {saveMessage && (
             <p
               role={saveMessage.isError ? 'alert' : 'status'}
-              className={`rounded border p-2 text-sm ${
+              data-testid="save-message"
+              className={`max-h-14 shrink-0 overflow-y-auto rounded border px-2 py-1 text-xs break-words ${
                 saveMessage.isError ? 'border-rose-700 bg-rose-950/50 text-rose-200' : 'border-cyan-900 text-cyan-200'
               }`}
             >
@@ -281,9 +272,34 @@ export function GameScreen({ initialState, saveSystem, onExit, onRestart }: Game
             </p>
           )}
 
-          <section className="min-h-[5rem] flex-1 overflow-y-auto rounded border border-cyan-900/60 bg-slate-950/80 p-3" aria-label="事件紀錄">
-            <h2 className="mb-2 text-xs tracking-widest text-slate-500">LOG</h2>
-            <ul className="space-y-1 text-sm">
+          <div className="grid shrink-0 grid-cols-[2fr_1fr] gap-2">
+            <button
+              type="button"
+              onClick={(event) => {
+                event.currentTarget.blur();
+                act({ type: 'endTurn' });
+              }}
+              disabled={state.status !== 'playing' || state.player.skillOffer !== null || state.pendingEvent !== null}
+              className="rounded bg-cyan-600 py-2 font-semibold tracking-widest text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+            >
+              結束回合
+            </button>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.currentTarget.blur();
+                handleManualSave();
+              }}
+              disabled={!canSaveManually(state)}
+              className="rounded border border-slate-600 py-2 text-sm text-slate-300 hover:border-cyan-500 hover:text-cyan-200 disabled:cursor-not-allowed disabled:border-slate-800 disabled:text-slate-600"
+            >
+              手動存檔
+            </button>
+          </div>
+
+          <section ref={logRef} className="h-28 shrink-0 overflow-y-auto rounded border border-cyan-900/60 bg-slate-950/80 px-3 py-2" aria-label="事件紀錄">
+            <h2 className="mb-1 text-xs tracking-widest text-slate-500">LOG</h2>
+            <ul className="space-y-0.5 text-[13px] leading-[18px]">
               {recentLog.map((group, i) => (
                 <li key={`${group.turn}-${recentLog.length - i}-${group.message}`}>
                   <span className="font-mono text-slate-600">T{group.turn} </span>
@@ -293,10 +309,6 @@ export function GameScreen({ initialState, saveSystem, onExit, onRestart }: Game
               ))}
             </ul>
           </section>
-
-          <p className="text-xs leading-relaxed text-slate-500">
-            方向鍵 / WASD 移動 · 空白鍵 / Enter 結束回合 · F 攻擊最近的敵人（也可點擊射程內的敵人）· 升級或事件出現時按 1～3 選擇 · 紅框出口需擊敗本層 Boss 後開啟
-          </p>
         </aside>
       </div>
     </div>

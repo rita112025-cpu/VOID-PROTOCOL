@@ -1,6 +1,7 @@
 import { enemyIsInRange } from '../combat/targeting';
 import type { GameState } from '../core/GameState';
 import { bossOverlay } from './bossOverlays';
+import { phaseLabelSide } from './phaseLabel';
 import { groundItemMarks, type GroundMark, type MarkCategory } from './groundItemMarks';
 import type { AnyEnemyKind } from '../data/enemies';
 import type { Enemy, EnemyAiState } from '../entities/Enemy';
@@ -117,7 +118,7 @@ export function drawGame(ctx: CanvasRenderingContext2D, state: GameState): void 
   const canStrike = state.status === 'playing' && player.attacksLeft > 0;
   for (const enemy of state.enemies) {
     const reachable = canStrike && enemyIsInRange(state, enemy);
-    drawEnemy(ctx, enemy, reachable, state);
+    drawEnemy(ctx, enemy, reachable);
   }
 
   const cx = player.position.x * TILE_SIZE + TILE_SIZE / 2;
@@ -130,6 +131,12 @@ export function drawGame(ctx: CanvasRenderingContext2D, state: GameState): void 
   ctx.beginPath();
   ctx.arc(cx, cy, TILE_SIZE * 0.32, 0, Math.PI * 2);
   ctx.fill();
+
+  // Labels come after every figure, so nothing on a neighbouring tile can cover them.
+  for (const enemy of state.enemies) {
+    if (enemy.kind === 'guardian' && enemy.guard?.active === true) drawGuardStance(ctx, enemy);
+  }
+  drawBossLabels(ctx, state);
 
   if (state.status === 'lost') {
     ctx.fillStyle = 'rgba(5, 8, 13, 0.55)';
@@ -197,7 +204,7 @@ function drawBossOverlays(ctx: CanvasRenderingContext2D, state: GameState): void
   }
 }
 
-function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, reachable: boolean, state: GameState): void {
+function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, reachable: boolean): void {
   const px = enemy.position.x * TILE_SIZE;
   const py = enemy.position.y * TILE_SIZE;
   const cx = px + TILE_SIZE / 2;
@@ -233,39 +240,60 @@ function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, reachable: boole
   ctx.fillRect(px + 2, py + 1, TILE_SIZE - 4, 3);
   ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#f59e0b' : '#ef4444';
   ctx.fillRect(px + 2, py + 1, Math.max(1, Math.round((TILE_SIZE - 4) * ratio)), 3);
+}
 
-  // The overseer's phase above its tile, and the phase 3 overload countdown as a badge.
-  if (enemy.kind === 'overseer' && state.boss !== null && state.boss.enemyId === enemy.id) {
-    ctx.fillStyle = '#f43f5e';
-    ctx.font = 'bold 9px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(`第${state.boss.phase}階段`, cx, py - 2);
-    if (state.boss.phase === 3 && state.boss.overloadTimer > 0) {
-      ctx.fillStyle = '#f59e0b';
-      ctx.beginPath();
-      ctx.arc(px + TILE_SIZE - 6, py + TILE_SIZE - 6, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#05080d';
-      ctx.font = 'bold 9px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(state.boss.overloadTimer), px + TILE_SIZE - 6, py + TILE_SIZE - 5);
-    }
-  }
+const LABEL_DARK = '#05080d';
+const LABEL_LIGHT = '#f8fafc';
 
-  // A Guardian in its defensive stance: a double amber outline and a 防 badge.
-  if (enemy.kind === 'guardian' && enemy.guard?.active === true) {
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(px + 1.5, py + 1.5, TILE_SIZE - 3, TILE_SIZE - 3);
-    ctx.strokeRect(px + 3.5, py + 3.5, TILE_SIZE - 7, TILE_SIZE - 7);
-    ctx.lineWidth = 1;
-    ctx.fillStyle = '#facc15';
-    ctx.font = 'bold 9px sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText('防', px + 2, py + TILE_SIZE - 2);
+/**
+ * A Guardian in its defensive stance: a light outline cased in dark, readable on
+ * the Guardian's yellow and on the floor, plus a 防 badge on the lower right
+ * corner. Both stay clear of the health bar (top 4 px) and the letter G.
+ */
+function drawGuardStance(ctx: CanvasRenderingContext2D, enemy: Enemy): void {
+  const px = enemy.position.x * TILE_SIZE;
+  const py = enemy.position.y * TILE_SIZE;
+  ctx.strokeStyle = LABEL_DARK;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(px + 2.5, py + 6, TILE_SIZE - 5, TILE_SIZE - 8);
+  ctx.strokeStyle = LABEL_LIGHT;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(px + 2.5, py + 6, TILE_SIZE - 5, TILE_SIZE - 8);
+
+  ctx.fillStyle = LABEL_DARK;
+  ctx.fillRect(px + TILE_SIZE - 5, py + TILE_SIZE - 10, 12, 11);
+  ctx.fillStyle = LABEL_LIGHT;
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('防', px + TILE_SIZE + 1, py + TILE_SIZE - 4);
+}
+
+/** The overseer's phase beside its tile, and the phase 3 overload countdown as a badge off its right edge. */
+function drawBossLabels(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const overlay = bossOverlay(state);
+  if (overlay === null) return;
+  const px = overlay.position.x * TILE_SIZE;
+  const py = overlay.position.y * TILE_SIZE;
+  const cx = px + TILE_SIZE / 2;
+  const labelY = phaseLabelSide(state, overlay.position) === 'above' ? py - 8 : py + TILE_SIZE + 8;
+  ctx.fillStyle = 'rgba(5, 8, 13, 0.85)';
+  ctx.fillRect(cx - 21, labelY - 6, 42, 12);
+  ctx.fillStyle = '#fda4af';
+  ctx.font = 'bold 9px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`第${overlay.phase}階段`, cx, labelY);
+
+  if (overlay.phase === 3 && overlay.overloadTimer > 0) {
+    const bx = px + TILE_SIZE + 1;
+    const by = py + TILE_SIZE - 6;
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(bx, by, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = LABEL_DARK;
+    ctx.fillText(String(overlay.overloadTimer), bx, by + 1);
   }
 }
 

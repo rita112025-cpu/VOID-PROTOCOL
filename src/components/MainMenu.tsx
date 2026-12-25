@@ -3,7 +3,7 @@ import type { GameState } from '../core/GameState';
 import type { LoadResult } from '../systems/SaveSystem';
 import { ConfirmDialog } from './ConfirmDialog';
 import { resumable } from './resume';
-import { describeLoadProblem, manualLoadPrompt, migrationNotice, type ConfirmPrompt, type LoadProblem } from './saveMessages';
+import { describeLoadProblem, manualLoadPrompt, migrationNotice, newGamePrompt, type ConfirmPrompt, type LoadProblem } from './saveMessages';
 
 export interface MenuSaves {
   auto: LoadResult;
@@ -55,6 +55,7 @@ export function MainMenu({ saves, startError, onStart, onContinue }: MainMenuPro
     return notice === null ? [] : [`${label}：${notice}`];
   });
   const [pendingManualLoad, setPendingManualLoad] = useState<ConfirmPrompt | null>(null);
+  const [pendingNewGame, setPendingNewGame] = useState<ConfirmPrompt | null>(null);
   const problems = [describeLoadProblem('自動存檔', saves.auto), describeLoadProblem('手動存檔', saves.manual)].filter(
     (p): p is LoadProblem => p !== null,
   );
@@ -66,15 +67,20 @@ export function MainMenu({ saves, startError, onStart, onContinue }: MainMenuPro
   };
   const cancelManualLoad = useCallback(() => setPendingManualLoad(null), []);
 
+  const cancelNewGame = useCallback(() => setPendingNewGame(null), []);
+  const startNewGame = (): void => onStart(seed.trim() || randomSeed());
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    onStart(seed.trim() || randomSeed());
+    const prompt = newGamePrompt(saves.auto);
+    if (prompt) setPendingNewGame(prompt);
+    else startNewGame();
   };
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_center,#0c1a24_0%,#05080d_70%)]">
       {/* inert keeps the menu behind an open dialog out of reach of Tab, clicks and Enter. */}
-      <section inert={pendingManualLoad !== null} className="w-[28rem] rounded-lg border border-cyan-900/60 bg-slate-950/80 p-8 shadow-[0_0_40px_rgba(34,211,238,0.08)]">
+      <section inert={pendingManualLoad !== null || pendingNewGame !== null} className="w-[28rem] rounded-lg border border-cyan-900/60 bg-slate-950/80 p-8 shadow-[0_0_40px_rgba(34,211,238,0.08)]">
         <p className="text-xs tracking-[0.4em] text-cyan-500/70">EMERGENCY PROTOCOL ACTIVE</p>
         <h1 className="mt-2 text-4xl font-bold tracking-widest text-cyan-300">VOID PROTOCOL</h1>
         <p className="mt-1 text-lg text-slate-400">虛空協議</p>
@@ -153,6 +159,18 @@ export function MainMenu({ saves, startError, onStart, onContinue }: MainMenuPro
           onConfirm={() => {
             setPendingManualLoad(null);
             onContinue(manualState);
+          }}
+        />
+      )}
+      {pendingNewGame && (
+        <ConfirmDialog
+          title={pendingNewGame.title}
+          message={pendingNewGame.message}
+          confirmLabel="開始新遊戲"
+          onCancel={cancelNewGame}
+          onConfirm={() => {
+            setPendingNewGame(null);
+            startNewGame();
           }}
         />
       )}

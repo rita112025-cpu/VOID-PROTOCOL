@@ -13,15 +13,10 @@ interface StatBarProps {
 function StatBar({ label, value, max, barClass }: StatBarProps) {
   const percent = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
   return (
-    <div>
-      <div className="flex justify-between text-xs">
-        <span className="tracking-widest text-slate-400">{label}</span>
-        <span className="font-mono text-slate-200">
-          {value}/{max}
-        </span>
-      </div>
+    <div className="flex items-center gap-2 text-xs">
+      <span className="w-14 shrink-0 tracking-wider text-slate-400">{label}</span>
       <div
-        className="mt-1 h-2 rounded bg-slate-800"
+        className="h-2 min-w-0 flex-1 rounded bg-slate-800"
         role="meter"
         aria-label={label}
         aria-valuenow={value}
@@ -30,6 +25,9 @@ function StatBar({ label, value, max, barClass }: StatBarProps) {
       >
         <div className={`h-2 rounded ${barClass}`} style={{ width: `${percent}%` }} />
       </div>
+      <span className="w-14 shrink-0 text-right font-mono text-slate-200">
+        {value}/{max}
+      </span>
     </div>
   );
 }
@@ -59,11 +57,12 @@ export function StatusPanel({ state }: StatusPanelProps) {
   const { stats } = state.player;
   const summary = playerSummary(state.player);
   const alert = oxygenAlert(state.player);
-  const warning = oxygenWarning(state.player);
+  // Only useful while something can still be done about it; the end card needs the room afterwards.
+  const warning = state.status === 'playing' ? oxygenWarning(state.player) : null;
   const effects = activeEffects(state.player);
   const next = xpToNext(stats.level);
   return (
-    <section className="space-y-3 rounded border border-cyan-900/60 bg-slate-950/80 p-4" aria-label="角色狀態">
+    <section className="shrink-0 space-y-1.5 rounded border border-cyan-900/60 bg-slate-950/80 px-3 py-2" aria-label="角色狀態">
       <StatBar label="HP" value={stats.hp} max={stats.maxHp} barClass="bg-rose-500" />
       <StatBar
         label="OXYGEN"
@@ -88,7 +87,7 @@ export function StatusPanel({ state }: StatusPanelProps) {
           {effects.map((effect) => `${effect.label}：剩 ${effect.turnsLeft} 回合`).join('　')}
         </p>
       )}
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 pt-2 text-sm">
+      <dl className="grid grid-cols-[auto_1fr_auto_1fr] gap-x-2 gap-y-0.5 pt-1 text-xs whitespace-nowrap">
         <dt className="text-slate-500">攻擊</dt>
         <Shown stat={summary.attack} testId="attack" />
         <dt className="text-slate-500">防禦</dt>

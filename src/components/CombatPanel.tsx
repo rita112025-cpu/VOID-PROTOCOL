@@ -2,15 +2,8 @@ import { enemyIsInRange } from '../combat/targeting';
 import type { GameState } from '../core/GameState';
 import { manhattan } from '../core/geometry';
 import { enemyDef } from '../data/enemies';
-import type { EnemyAiState } from '../entities/Enemy';
 import { ENEMY_COLOR, ENEMY_LETTER } from '../rendering/MapRenderer';
-
-const STATE_LABEL: Readonly<Record<EnemyAiState, string>> = { idle: '待命', chase: '追擊', search: '搜尋' };
-const STATE_CLASS: Readonly<Record<EnemyAiState, string>> = {
-  idle: 'text-slate-400',
-  chase: 'text-rose-300',
-  search: 'text-amber-300',
-};
+import { enemyStateView } from './enemyView';
 
 interface CombatPanelProps {
   state: GameState;
@@ -43,17 +36,19 @@ export function CombatPanel({ state, onAttack }: CombatPanelProps) {
     state.pendingEvent === null;
 
   return (
-    <section className="rounded border border-cyan-900/60 bg-slate-950/80 p-3" aria-label="敵人資訊">
-      <h2 className="mb-2 text-xs tracking-widest text-slate-500" data-testid="enemy-count">
+    <section className="shrink-0 rounded border border-cyan-900/60 bg-slate-950/80 px-3 py-2" aria-label="敵人資訊">
+      <h2 className="mb-1 text-xs tracking-widest text-slate-500" data-testid="enemy-count">
         ENEMIES · {state.enemies.length}
       </h2>
+      {/* Shorter once the run is over, to make room for the end card. */}
       {rows.length === 0 ? (
         <p className="text-sm text-slate-500">本層沒有敵人。</p>
       ) : (
-        <ul className="max-h-36 space-y-2 overflow-y-auto pr-1">
+        <ul className={`${state.status === 'playing' ? 'max-h-28' : 'max-h-14'} space-y-2 overflow-y-auto pr-1`}>
           {rows.map(({ enemy, distance }) => {
             const inRange = enemyIsInRange(state, enemy);
             const note = enemyNote(state, enemy);
+            const doing = enemyStateView(state, enemy);
             return (
               <li key={enemy.id} className="text-xs" data-testid={`enemy-${enemy.id}`}>
                 <div className="flex items-center gap-2">
@@ -65,7 +60,7 @@ export function CombatPanel({ state, onAttack }: CombatPanelProps) {
                     {ENEMY_LETTER[enemy.kind]}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-slate-200">{enemyDef(enemy.kind).name}</span>
-                  <span className={STATE_CLASS[enemy.aiState]}>{STATE_LABEL[enemy.aiState]}</span>
+                  <span className={doing.className}>{doing.label}</span>
                   <span className="font-mono text-slate-500">距 {distance}</span>
                   {inRange && (
                     <button
