@@ -24,16 +24,38 @@ import {
 } from './step6Baseline';
 
 const enabled = import.meta.env.VITE_STEP6_MEASURE === '1';
-const MAIN_SEEDS = Array.from({ length: 1000 }, (_, i) => String(i + 1));
+
+/**
+ * Optional settings (all unset = the original behaviour: 1000 seeds, every bot,
+ * boss scenarios, full per-run output):
+ *   VITE_STEP6_MAIN_SEEDS=5000   number of main-run seeds, "1".."N"
+ *   VITE_STEP6_BOTS=looter       comma-separated bots to run
+ *   VITE_STEP6_SCENARIOS=0       skip the boss scenarios
+ *   VITE_STEP6_SUMMARY_ONLY=1    print summaries only, not every run
+ */
+function positiveInteger(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) throw new Error(`expected a positive integer, got "${raw}"`);
+  return value;
+}
+
+const MAIN_SEED_COUNT = positiveInteger(import.meta.env.VITE_STEP6_MAIN_SEEDS, 1000);
+const MAIN_SEEDS = Array.from({ length: MAIN_SEED_COUNT }, (_, i) => String(i + 1));
 const SCENARIO_SEEDS = Array.from({ length: 200 }, (_, i) => String(i + 1));
+const botFilter: string | undefined = import.meta.env.VITE_STEP6_BOTS;
+const SELECTED_BOTS = botFilter === undefined || botFilter === '' ? BOT_KINDS : BOT_KINDS.filter((bot) => botFilter.split(',').includes(bot));
+if (SELECTED_BOTS.length === 0) throw new Error(`VITE_STEP6_BOTS="${botFilter}" matches none of ${BOT_KINDS.join(', ')}`);
+const RUN_SCENARIOS = import.meta.env.VITE_STEP6_SCENARIOS !== '0';
+const SUMMARY_ONLY = import.meta.env.VITE_STEP6_SUMMARY_ONLY === '1';
 
 describe.skipIf(!enabled)('step 6 baseline measurement (report only)', () => {
   it('measures main runs and boss scenarios without asserting balance targets', () => {
     const main: Record<string, MeasuredRun[]> = {};
-    for (const bot of BOT_KINDS) main[bot] = MAIN_SEEDS.map((seed) => runMeasured(seed, bot));
+    for (const bot of SELECTED_BOTS) main[bot] = MAIN_SEEDS.map((seed) => runMeasured(seed, bot));
 
     const scenarios: Record<string, MeasuredRun[]> = {};
-    for (const loadout of BOSS_SCENARIO_LOADOUTS) {
+    for (const loadout of RUN_SCENARIOS ? BOSS_SCENARIO_LOADOUTS : []) {
       scenarios[loadout.label] = SCENARIO_SEEDS.map((seed) =>
         runMeasured(seed, 'fighter', { start: bossScenarioState(seed, loadout), stopWhenBossDefeated: true }),
       );
@@ -53,13 +75,12 @@ describe.skipIf(!enabled)('step 6 baseline measurement (report only)', () => {
     }
 
     const payload = {
-      mainSeeds: '1..1000',
-      scenarioSeeds: '1..200',
+      mainSeeds: `1..${MAIN_SEED_COUNT}`,
+      scenarioSeeds: RUN_SCENARIOS ? '1..200' : 'skipped',
       mainSummary: Object.fromEntries(Object.entries(main).map(([bot, results]) => [bot, summarizeMeasured(results)])),
       eventSummary: Object.fromEntries(Object.entries(main).map(([bot, results]) => [bot, summarizeEvents(results)])),
       scenarioSummary,
-      main,
-      scenarios,
+      ...(SUMMARY_ONLY ? {} : { main, scenarios }),
     };
     console.log(`STEP6_JSON=${JSON.stringify(payload)}`);
     for (const results of Object.values(main)) expect(results).toHaveLength(MAIN_SEEDS.length);

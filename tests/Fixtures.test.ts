@@ -147,3 +147,78 @@ describe('tests/fixtures/save-v3.json integrity', () => {
     for (const enemy of state.enemies) expect(enemy).not.toHaveProperty('summoned');
   });
 });
+
+/**
+ * Same guard for the recorded version-4 save (Phase 5 step 0a): later Phase 5
+ * steps change the save envelope's outer layer, and this file proves that a real
+ * v4 save written before those changes still loads. Recorded from the unchanged
+ * Phase 4 code (b437e6c); never reformat or re-save it.
+ */
+import saveV4Raw from './fixtures/save-v4.json?raw';
+
+const SAVE_V4_BYTES = 14783;
+const SAVE_V4_SHA256 = '5dfcaea7abcaa7167f5c4c1360609c4e7c9164758071f7082e7cb08fa1ae4850';
+
+describe('tests/fixtures/save-v4.json integrity', () => {
+  it('is byte-for-byte the recorded file', async () => {
+    expect(new TextEncoder().encode(saveV4Raw).length).toBe(SAVE_V4_BYTES);
+    expect((await sha256Hex(saveV4Raw)).toLowerCase()).toBe(SAVE_V4_SHA256);
+  });
+
+  it('has no trailing newline and is a version-4 envelope with the Phase 4 fields', () => {
+    expect(saveV4Raw.endsWith('\n')).toBe(false);
+    const parsed = JSON.parse(saveV4Raw) as {
+      version: number;
+      savedAt: number;
+      state: Record<string, unknown> & { player: Record<string, unknown> };
+    };
+    expect(parsed.version).toBe(4);
+    expect(parsed.savedAt).toBe(1_700_000_300_000);
+    for (const phase4 of ['events', 'pendingEvent', 'boss', 'bossEncounter']) {
+      expect(parsed.state, phase4).toHaveProperty(phase4);
+    }
+  });
+
+  it('records equipment, inventory, a learned skill, a resolved event, a sleeping boss and a guardian', () => {
+    const { state } = JSON.parse(saveV4Raw) as {
+      state: {
+        status: string;
+        bossEncounter: string;
+        boss: { dormant: boolean } | null;
+        events: Array<{ resolved: boolean }>;
+        enemies: Array<{ kind: string; guard?: { actions: number; active: boolean } }>;
+        player: { equipment: { weapon: string | null; armor: string | null; chip: string | null }; inventory: unknown[]; skills: unknown[] };
+      };
+    };
+    expect(state.status).toBe('playing');
+    expect(state.player.equipment.weapon).not.toBeNull();
+    expect(state.player.equipment.armor).not.toBeNull();
+    expect(state.player.equipment.chip).not.toBeNull();
+    expect(state.player.inventory.length).toBeGreaterThan(0);
+    expect(state.player.skills.length).toBeGreaterThan(0);
+    expect(state.events.some((event) => event.resolved)).toBe(true);
+    expect(state.bossEncounter).toBe('spawned');
+    expect(state.boss?.dormant).toBe(true);
+    const guardian = state.enemies.find((enemy) => enemy.kind === 'guardian');
+    expect(guardian?.guard).toStrictEqual({ actions: 0, active: false });
+  });
+
+  it('loads through the real save system as a current-version save, without migration or backup', async () => {
+    const { createSaveSystem, SAVE_VERSION, slotKey } = await import('../src/systems/SaveSystem');
+    const store = new Map<string, string>([[slotKey('manual'), saveV4Raw]]);
+    const system = createSaveSystem({
+      storage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => void store.set(key, value) },
+      now: () => 0,
+    });
+    const result = system.load('manual');
+    expect(SAVE_VERSION).toBe(4);
+    expect(result.kind).toBe('ok');
+    if (result.kind === 'ok') {
+      expect(result.migratedFrom).toBeNull();
+      expect(result.savedAt).toBe(1_700_000_300_000);
+      expect(result.state.seed).toBe('36');
+    }
+    expect(store.get(slotKey('manual'))).toBe(saveV4Raw);
+    expect(store.size).toBe(1);
+  });
+});
