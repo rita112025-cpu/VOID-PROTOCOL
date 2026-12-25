@@ -3,10 +3,14 @@ import { startRun } from './core/GameEngine';
 import type { GameState } from './core/GameState';
 import { GameScreen } from './components/GameScreen';
 import { MainMenu, type MenuSaves } from './components/MainMenu';
+import { createBrowserProgressStore } from './platform/browserProgressStore';
 import { createBrowserSaveSystem } from './platform/browserSaveSystem';
+import { newRunId } from './platform/runId';
+import type { RunInfo } from './systems/SaveSystem';
 import { MapGenerationError } from './world/MapGenerator';
 
 const saveSystem = createBrowserSaveSystem();
+const progressStore = createBrowserProgressStore();
 
 /** load() is read-only, so this is safe inside render-phase initializers. */
 function readSaves(): MenuSaves {
@@ -14,7 +18,8 @@ function readSaves(): MenuSaves {
 }
 
 export function App() {
-  const [game, setGame] = useState<GameState | null>(null);
+  /** `run` is undefined for a save from before runs had an id; such a run is never recorded. */
+  const [game, setGame] = useState<{ state: GameState; run: RunInfo | undefined } | null>(null);
   /**
    * Changes every time a game is opened. GameScreen keeps its own state (the
    * reducer and the autosave baseline start from the state it was given), so a
@@ -24,14 +29,14 @@ export function App() {
   const [saves, setSaves] = useState<MenuSaves>(readSaves);
   const [startError, setStartError] = useState<string | null>(null);
 
-  const openGame = (state: GameState): void => {
-    setGame(state);
+  const openGame = (state: GameState, run: RunInfo | undefined): void => {
+    setGame({ state, run });
     setRunId((id) => id + 1);
   };
 
   const startGame = (seed: string): void => {
     try {
-      openGame(startRun(seed));
+      openGame(startRun(seed), { id: newRunId() });
       setStartError(null);
     } catch (error) {
       if (!(error instanceof MapGenerationError)) throw error;
@@ -45,8 +50,10 @@ export function App() {
   return (
     <GameScreen
       key={runId}
-      initialState={game}
+      initialState={game.state}
+      run={game.run}
       saveSystem={saveSystem}
+      progressStore={progressStore}
       onRestart={startGame}
       onExit={() => {
         setSaves(readSaves());

@@ -1,6 +1,6 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import type { GameState } from '../core/GameState';
-import type { LoadResult } from '../systems/SaveSystem';
+import type { LoadResult, RunInfo } from '../systems/SaveSystem';
 import { ConfirmDialog } from './ConfirmDialog';
 import { resumable } from './resume';
 import { describeLoadProblem, manualLoadPrompt, migrationNotice, newGamePrompt, type ConfirmPrompt, type LoadProblem } from './saveMessages';
@@ -14,13 +14,18 @@ interface MainMenuProps {
   saves: MenuSaves;
   startError: string | null;
   onStart: (seed: string) => void;
-  onContinue: (state: GameState) => void;
+  /** `run` comes from the same save as `state`; undefined when that save has none. */
+  onContinue: (state: GameState, run: RunInfo | undefined) => void;
 }
 
 /** Only picks the default seed; everything after that is driven by RandomGenerator. */
 function randomSeed(): string {
   const [value = 0] = crypto.getRandomValues(new Uint32Array(1));
   return value.toString(36).toUpperCase().padStart(6, '0');
+}
+
+function runOf(result: LoadResult): RunInfo | undefined {
+  return result.kind === 'ok' ? result.run : undefined;
 }
 
 function SaveProblem({ problem }: { problem: LoadProblem }) {
@@ -63,7 +68,7 @@ export function MainMenu({ saves, startError, onStart, onContinue }: MainMenuPro
   const requestManualLoad = (state: GameState): void => {
     const prompt = manualLoadPrompt(saves.auto);
     if (prompt) setPendingManualLoad(prompt);
-    else onContinue(state);
+    else onContinue(state, runOf(saves.manual));
   };
   const cancelManualLoad = useCallback(() => setPendingManualLoad(null), []);
 
@@ -106,7 +111,7 @@ export function MainMenu({ saves, startError, onStart, onContinue }: MainMenuPro
             {autoState && (
               <button
                 type="button"
-                onClick={() => onContinue(autoState)}
+                onClick={() => onContinue(autoState, runOf(saves.auto))}
                 className="rounded border border-cyan-500 py-2 font-semibold tracking-widest text-cyan-200 hover:bg-cyan-950"
               >
                 繼續遊戲（第 {autoState.turn} 回合）
@@ -158,7 +163,7 @@ export function MainMenu({ saves, startError, onStart, onContinue }: MainMenuPro
           onCancel={cancelManualLoad}
           onConfirm={() => {
             setPendingManualLoad(null);
-            onContinue(manualState);
+            onContinue(manualState, runOf(saves.manual));
           }}
         />
       )}

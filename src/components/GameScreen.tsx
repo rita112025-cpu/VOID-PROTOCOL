@@ -5,7 +5,8 @@ import type { GameState } from '../core/GameState';
 import type { Position } from '../core/geometry';
 import { GameCanvas } from '../rendering/GameCanvas';
 import { autosaveOnChange } from '../systems/Autosave';
-import type { SaveResult, SaveSystem } from '../systems/SaveSystem';
+import type { ProgressStore } from '../systems/ProgressStore';
+import { savesForRun, type RunInfo, type SaveResult, type SaveSystem } from '../systems/SaveSystem';
 import { CombatPanel } from './CombatPanel';
 import { EquipmentPanel, InventoryPanel } from './InventoryPanel';
 import { dialogOptionIndex, pendingDialog } from './dialogKeys';
@@ -16,6 +17,7 @@ import { LevelUpDialog } from './LevelUpDialog';
 import { canSaveManually, saveManually } from './manualSave';
 import { EVENT_OPTIONS } from '../data/events';
 import { defeatTitle, winSummary } from './playerView';
+import { describeRecordFailure, recordFinishedRun } from './runResult';
 import { SkillPanel } from './SkillPanel';
 import { offerOptions } from './skillView';
 import { groupLog } from './logView';
@@ -41,13 +43,17 @@ function classifyTarget(target: EventTarget | null): KeyTarget {
 interface GameScreenProps {
   initialState: GameState;
   saveSystem: SaveSystem;
+  /** Written into every save of this run, and the id its result is recorded under. */
+  run?: RunInfo | undefined;
+  progressStore?: ProgressStore;
   onExit: () => void;
   /** Start a fresh run with this seed (used after the player is down). */
   onRestart: (seed: string) => void;
 }
 
-export function GameScreen({ initialState, saveSystem, onExit, onRestart }: GameScreenProps) {
+export function GameScreen({ initialState, saveSystem, run, progressStore, onExit, onRestart }: GameScreenProps) {
   const [state, dispatch] = useReducer(applyAction, initialState);
+  const runSaves = useMemo(() => savesForRun(saveSystem, run), [saveSystem, run]);
   const [autosaveEnabled, setAutosaveEnabled] = useState(true);
   const [saveMessage, setSaveMessage] = useState<{ text: string; isError: boolean } | null>(null);
   const [hint, setHint] = useState<string | null>(null);
@@ -59,7 +65,7 @@ export function GameScreen({ initialState, saveSystem, onExit, onRestart }: Game
 
   useEffect(() => {
     if (!autosaveEnabled) return;
-    const outcome = autosaveOnChange(saveSystem, autosaveBaseline.current, state);
+    const outcome = autosaveOnChange(runSaves, autosaveBaseline.current, state);
     if (!outcome.written) return;
     const { result } = outcome;
     if (!result.ok) {
@@ -71,7 +77,16 @@ export function GameScreen({ initialState, saveSystem, onExit, onRestart }: Game
     if (result.backupKey && result.backupReason) {
       setSaveMessage({ text: backupNotice('自動存檔', result.backupKey, result.backupReason), isError: false });
     }
-  }, [state, autosaveEnabled, saveSystem]);
+  }, [state, autosaveEnabled, runSaves]);
+
+  // Safe to run more than once for the same end: the store keeps one record per run id.
+  useEffect(() => {
+    if (progressStore === undefined) return;
+    const result = recordFinishedRun(progressStore, state, run, Date.now());
+    if (result === null || result.ok) return;
+    const text = describeRecordFailure(result);
+    setSaveMessage((shown) => ({ text: shown?.isError ? `${shown.text}${text}` : text, isError: true }));
+  }, [state, run, progressStore]);
 
   const act = useCallback((action: GameAction): void => {
     setHint(null);
@@ -85,7 +100,7 @@ export function GameScreen({ initialState, saveSystem, onExit, onRestart }: Game
   }, [act]);
 
   const handleManualSave = (): void => {
-    const result = saveManually(saveSystem, state);
+    const result = saveManually(runSaves, state);
     if (result === null) return;
     if (!result.ok) {
       setSaveMessage({ text: describeSaveFailure(result), isError: true });

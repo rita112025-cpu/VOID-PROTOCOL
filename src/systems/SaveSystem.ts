@@ -24,10 +24,17 @@ export interface StorageLike {
   setItem(key: string, value: string): void;
 }
 
+/** What identifies a run across its saves; kept beside the state, never inside it (docs/PHASE5_PLAN.md 2.3). */
+export interface RunInfo {
+  id: string;
+}
+
 export interface SaveEnvelope {
   version: number;
   savedAt: number;
   state: GameState;
+  /** Absent in saves of runs started before runs had an id. */
+  run?: RunInfo;
 }
 
 /** Why a save could not be read; stable identifiers for diagnostics, independent of message wording. */
@@ -42,7 +49,8 @@ export type CorruptCode =
 
 export type LoadResult =
   | { kind: 'empty' }
-  | { kind: 'ok'; state: GameState; savedAt: number; migratedFrom: number | null }
+  /** `run` is present only when the save holds a usable one (never `undefined` otherwise). */
+  | { kind: 'ok'; state: GameState; savedAt: number; migratedFrom: number | null; run?: RunInfo }
   /** Reported only; load() never writes. The raw data stays until a save() backs it up. */
   | { kind: 'corrupt'; code: CorruptCode; reason: string }
   | { kind: 'unavailable'; reason: string };
@@ -70,16 +78,23 @@ export interface SaveSystemOptions {
 }
 
 export interface SaveSystem {
-  save(slot: SaveSlot, state: GameState): SaveResult;
+  save(slot: SaveSlot, state: GameState, run?: RunInfo): SaveResult;
   load(slot: SaveSlot): LoadResult;
 }
 
 type ParseResult =
-  | { kind: 'ok'; state: GameState; savedAt: number; migratedFrom: number | null }
+  | { kind: 'ok'; state: GameState; savedAt: number; migratedFrom: number | null; run?: RunInfo }
   | { kind: 'corrupt'; code: CorruptCode; reason: string };
 
 function errorText(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
+
+/** The envelope's run id, or null when it is missing or unusable: the save itself stays playable. */
+function readRun(value: unknown): RunInfo | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { id } = value as Partial<Record<keyof RunInfo, unknown>>;
+  return typeof id === 'string' && id !== '' ? { id } : null;
 }
 
 export function parseSave(
@@ -118,7 +133,19 @@ export function parseSave(
     return { kind: 'corrupt', code: 'invalid-state', reason: `invalid state: ${validateGameState(state)}` };
   }
   const savedAt = typeof envelope.savedAt === 'number' ? envelope.savedAt : 0;
-  return { kind: 'ok', state, savedAt, migratedFrom: fileVersion === version ? null : fileVersion };
+  const run = readRun(envelope.run);
+  return {
+    kind: 'ok',
+    state,
+    savedAt,
+    migratedFrom: fileVersion === version ? null : fileVersion,
+    ...(run === null ? {} : { run }),
+  };
+}
+
+/** The same save system with `run` written into every save, so no caller can forget it. */
+export function savesForRun(saves: SaveSystem, run: RunInfo | undefined): SaveSystem {
+  return { load: saves.load, save: (slot, state) => saves.save(slot, state, run) };
 }
 
 export function createSaveSystem(options: SaveSystemOptions): SaveSystem {
@@ -166,7 +193,7 @@ export function createSaveSystem(options: SaveSystemOptions): SaveSystem {
       return parseSave(raw, version, migrations);
     },
 
-    save(slot, state) {
+    save(slot, state, run) {
       const key = slotKey(slot);
       let existing: string | null;
       try {
@@ -191,7 +218,7 @@ export function createSaveSystem(options: SaveSystemOptions): SaveSystem {
           backupReason = reason;
         }
       }
-      const envelope: SaveEnvelope = { version, savedAt: now(), state };
+      const envelope: SaveEnvelope = { version, savedAt: now(), state, ...(run === undefined ? {} : { run }) };
       try {
         storage.setItem(key, JSON.stringify(envelope));
       } catch (error) {

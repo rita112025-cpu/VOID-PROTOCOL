@@ -8,7 +8,8 @@ function unavailableStorage(reason: string): StorageLike {
   return { getItem: fail, setItem: fail };
 }
 
-function resolveStorage(): StorageLike {
+/** localStorage, or a stand-in whose every call throws when the browser denies it. */
+export function resolveStorage(): StorageLike {
   try {
     return window.localStorage;
   } catch (error) {
