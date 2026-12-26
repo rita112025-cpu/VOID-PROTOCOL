@@ -8,6 +8,8 @@ const run = (id: string, patch: Partial<RunRecord> = {}): RunRecord => ({
   id,
   endedAt: 1,
   seed: `seed-${id}`,
+  difficulty: 'standard',
+  perk: null,
   result: 'won',
   lostReason: null,
   turns: 30,
@@ -96,7 +98,7 @@ describe('historyRows', () => {
 });
 
 describe('problems and clearing', () => {
-  const ok = { kind: 'ok', runs: [run('a'), run('b')] } as const;
+  const ok = { kind: 'ok', runs: [run('a'), run('b')], unlocked: [] } as const;
   it('each unreadable state has its own explanation; readable ones have none', () => {
     const texts = [
       progressProblem({ kind: 'corrupt', reason: 'x' }),
@@ -107,11 +109,11 @@ describe('problems and clearing', () => {
     expect(texts[1]).toContain('請重新整理頁面');
     expect(texts[2]).toContain('denied');
     expect(progressProblem({ kind: 'empty' })).toBeNull();
-    expect(progressProblem({ ...ok, runs: [] })).toBeNull();
+    expect(progressProblem({ ...ok, runs: [], unlocked: [] })).toBeNull();
   });
 
   it('says what will be lost and what will not', () => {
-    const prompt = clearPrompt({ ...ok, runs: [...ok.runs] })!;
+    const prompt = clearPrompt({ ...ok, runs: [...ok.runs], unlocked: [] })!;
     for (const part of ['2 局', '無法復原', '手動存檔', '設定']) expect(prompt.message).toContain(part);
   });
 
@@ -123,7 +125,7 @@ describe('problems and clearing', () => {
 
   it('offers no clearing when there is nothing to clear or it may not be touched', () => {
     expect(clearPrompt({ kind: 'empty' })).toBeNull();
-    expect(clearPrompt({ kind: 'ok', runs: [] })).toBeNull();
+    expect(clearPrompt({ kind: 'ok', runs: [], unlocked: [] })).toBeNull();
     expect(clearPrompt({ kind: 'too-new', version: 2 })).toBeNull();
     expect(clearPrompt({ kind: 'unavailable', reason: 'x' })).toBeNull();
   });

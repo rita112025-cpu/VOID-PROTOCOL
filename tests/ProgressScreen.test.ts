@@ -15,6 +15,8 @@ const won: RunRecord = {
   id: 'a',
   endedAt: 1,
   seed: 'OLD',
+  difficulty: 'standard',
+  perk: null,
   result: 'won',
   lostReason: null,
   turns: 30,
@@ -40,7 +42,7 @@ const page = (progress: ProgressLoad) =>
 
 describe('the records page', () => {
   it('shows the statistics and a replay button per run, newest first', () => {
-    const html = page({ kind: 'ok', runs: [won, lost] });
+    const html = page({ kind: 'ok', runs: [won, lost], unlocked: [] });
     expect(html).toContain('1 局（50%）');
     expect([...html.matchAll(/aria-label="以 Seed (\w+) 再玩"/g)].map((match) => match[1])).toEqual(['NEW', 'OLD']);
     expect(html).toContain('清除紀錄');
@@ -48,7 +50,7 @@ describe('the records page', () => {
 
   it.each([
     ['nothing stored', { kind: 'empty' }],
-    ['a cleared record', { kind: 'ok', runs: [] }],
+    ['a cleared record', { kind: 'ok', runs: [], unlocked: [] }],
   ] as const)('%s: says there are no records, without a 0%% or a clear button', (_, progress) => {
     const html = page(progress as ProgressLoad);
     expect(html).toContain('還沒有紀錄');

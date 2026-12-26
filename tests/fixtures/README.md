@@ -35,3 +35,11 @@ A real version-4 save file, recorded from the **Phase 4 code** (SAVE_VERSION = 4
 - State summary: seed `36`, turn 12, status `playing`, floor 1; player at (16, 19), Lv 2 (2 XP), 34/34 HP, oxygen 49/60, energy 20/20, 0 moves, 1 attack and 1 item use left; equipped Plasma Pistol, Light Armor and Critical Chance chip; inventory Oxygen Canister ×1, Energy Shield ×1; skill Power Strike Lv 1; one resolved event (Trapped Survivor, room 1); five enemies: an idle Mutant (id 1), an idle Drone (id 2), a Hunter (id 3) searching, the Elite Guardian (id 4, 25/25 HP, `guard` `{ actions: 0, active: false }`) and the CORE OVERSEER (id 5, 90/90 HP, dormant); 2 ground items; `nextEnemyId` 6, `nextItemId` 8; 16 log entries.
 - Byte-exact file: 14783 bytes (the Chinese log text is UTF-8), no trailing newline, SHA-256 `5DFCAEA7ABCAA7167F5C4C1360609C4E7C9164758071F7082E7CB08FA1AE4850`. Guarded by `tests/Fixtures.test.ts`; **do not reformat or re-save this file**. Covered by the existing `tests/fixtures/*.json -text` rule in `.gitattributes`.
 - v4 state has every field of Phase 4 (`events`, `pendingEvent`, `boss`, `bossEncounter`, and the guardian's `guard`).
+
+## progress-v1.json
+
+A real version-1 cross-run record (`void-protocol:progress`), recorded from the **Phase 5A code** (PROGRESS_VERSION = 1, commit 67145b7, before Phase 5 step 6) so that later versions can prove that existing records upgrade without losing a run.
+
+- Produced by: playing three runs to the end with the balance bots (`decide` from `tests/sim/bots.ts`) and recording each with `recordFinishedRun`: seed `T2722` as `explorer`, seed `32` as `fighter`, seed `T2722` as `looter`. The clock was injected, ten minutes apart, starting at 1766700600000.
+- Contents: lost to an enemy (turn 18, Lv 1); suffocated (turn 64, Lv 3, Emergency Repair Lv 2); won (turn 32, Lv 2, Energy Blade, Critical Chance, Emergency Repair Lv 1).
+- Byte-exact file: no trailing newline, SHA-256 `C4816B931485A9A89539E834A70AADDBE018523A0B205C125E7A43305E24C34A`. Guarded by `tests/ProgressMigration.test.ts`; **do not reformat or re-save this file**. Covered by the existing `tests/fixtures/*.json -text` rule in `.gitattributes`.

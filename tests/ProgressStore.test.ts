@@ -7,6 +7,8 @@ const run = (id: string, patch: Partial<RunRecord> = {}): RunRecord => ({
   id,
   endedAt: 1,
   seed: 's',
+  difficulty: 'standard',
+  perk: null,
   result: 'lost',
   lostReason: 'enemy',
   turns: 5,
@@ -38,7 +40,7 @@ const full = (): never => {
 };
 
 const CORRUPT = '{"version":1,"savedAt":1,"runs":[{"id":""}]} ';
-const TOO_NEW = '{"version":2,"future":"\u8cc7\u6599"}';
+const TOO_NEW = '{"version":3,"future":"\u8cc7\u6599"}';
 const BACKUP = `${PROGRESS_KEY}:backup:1000`;
 
 describe('load', () => {
@@ -60,8 +62,8 @@ describe('record', () => {
   it('writes a version 1 envelope that loads back the same', () => {
     const { store, data } = setup();
     expect(store.record(run('a'))).toEqual({ ok: true, change: 'added', backupKey: null });
-    expect(JSON.parse(data.get(PROGRESS_KEY)!)).toEqual({ version: 1, savedAt: 1000, runs: [run('a')] });
-    expect(store.load()).toEqual({ kind: 'ok', runs: [run('a')] });
+    expect(JSON.parse(data.get(PROGRESS_KEY)!)).toEqual({ version: 2, savedAt: 1000, runs: [run('a')], unlocked: [] });
+    expect(store.load()).toEqual({ kind: 'ok', runs: [run('a')], unlocked: [] });
     expect([...data.keys()]).toEqual([PROGRESS_KEY]);
   });
 
@@ -72,7 +74,7 @@ describe('record', () => {
     expect(writes()).toBe(1);
     expect(store.record(win('a'))).toMatchObject({ ok: true, change: 'upgraded' });
     expect(store.record(run('a'))).toMatchObject({ ok: true, change: 'unchanged' });
-    expect(store.load()).toEqual({ kind: 'ok', runs: [win('a')] });
+    expect(store.load()).toEqual({ kind: 'ok', runs: [win('a')], unlocked: ['hard', 'strike-training'] });
   });
 
   it('keeps runs another tab added after this store was created', () => {
@@ -80,7 +82,7 @@ describe('record', () => {
     store.record(run('a'));
     createProgressStore({ storage, now: () => 2000 }).record(run('b'));
     store.record(run('c'));
-    expect(store.load()).toEqual({ kind: 'ok', runs: [run('a'), run('b'), run('c')] });
+    expect(store.load()).toEqual({ kind: 'ok', runs: [run('a'), run('b'), run('c')], unlocked: ['pulse-training'] });
   });
 
   it('a full record stays readable after one more run', () => {
@@ -109,7 +111,7 @@ describe.each(REPLACE)('%s protects the stored data', (_, act, after) => {
     const { store, data } = setup({ [PROGRESS_KEY]: CORRUPT });
     expect(act(store)).toMatchObject({ ok: true, backupKey: BACKUP });
     expect(data.get(BACKUP)).toBe(CORRUPT);
-    expect(store.load()).toEqual({ kind: 'ok', runs: after });
+    expect(store.load()).toEqual({ kind: 'ok', runs: after, unlocked: [] });
   });
 
   it('never overwrites an earlier backup', () => {
@@ -173,7 +175,7 @@ describe('clear', () => {
     expect(store.clear()).toEqual({ ok: true, backupKey: null });
     store.record(run('a'));
     expect(store.clear()).toEqual({ ok: true, backupKey: null });
-    expect(store.load()).toEqual({ kind: 'ok', runs: [] });
+    expect(store.load()).toEqual({ kind: 'ok', runs: [], unlocked: [] });
     expect(store.record(run('a'))).toMatchObject({ ok: true, change: 'added' });
   });
 });

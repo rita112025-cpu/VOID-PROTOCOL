@@ -1,5 +1,7 @@
 import type { GameState } from '../core/GameState';
+import type { RunSetup } from '../data/runSetup';
 import { MIGRATIONS, type Migration } from './migrations';
+import { isDifficultyId, isPerkOrNull } from './RunSetup';
 import { isGameState, validateGameState } from './SaveSchema';
 
 export { MIGRATIONS, type Migration };
@@ -27,6 +29,8 @@ export interface StorageLike {
 /** What identifies a run across its saves; kept beside the state, never inside it (docs/PHASE5_PLAN.md 2.3). */
 export interface RunInfo {
   id: string;
+  /** Absent means the standard setup, as for every run started before setups existed. */
+  setup?: RunSetup;
 }
 
 export interface SaveEnvelope {
@@ -93,8 +97,13 @@ function errorText(error: unknown): string {
 /** The envelope's run id, or null when it is missing or unusable: the save itself stays playable. */
 function readRun(value: unknown): RunInfo | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { id } = value as Partial<Record<keyof RunInfo, unknown>>;
-  return typeof id === 'string' && id !== '' ? { id } : null;
+  const { id, setup } = value as Partial<Record<keyof RunInfo, unknown>>;
+  if (typeof id !== 'string' || id === '') return null;
+  if (setup === undefined) return { id };
+  // An unknown setup must not pass for a standard run: recording it as one could unlock things wrongly.
+  if (typeof setup !== 'object' || setup === null) return null;
+  const { difficulty, perk } = setup as Partial<Record<keyof RunSetup, unknown>>;
+  return isDifficultyId(difficulty) && isPerkOrNull(perk) ? { id, setup: { difficulty, perk } } : null;
 }
 
 export function parseSave(

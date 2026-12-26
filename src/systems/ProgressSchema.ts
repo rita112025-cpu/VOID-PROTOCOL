@@ -1,16 +1,21 @@
 import { LOST_REASONS, type LostReason } from '../core/GameState';
+import { UNLOCK_IDS, type DifficultyId, type PerkId, type UnlockId } from '../data/runSetup';
 import { isSkillId } from '../data/skills';
 import { ARMOR_IDS, CHIP_IDS, WEAPON_IDS, type ArmorId, type ChipId, type WeaponId } from '../data/weapons';
 import type { LearnedSkill } from '../entities/Player';
+import { isDifficultyId, isPerkOrNull } from './RunSetup';
 import { PLAYER_LIMITS } from './SaveSchema';
+import { newUnlocks } from './unlocks';
 
-/** The result of one finished run (docs/PHASE5_PLAN.md 2.2). */
+/** The result of one finished run (docs/PHASE5_PLAN.md 2.2 and 4.4). */
 export interface RunRecord {
   /** Identifies the run, so recording it again never counts it twice. */
   id: string;
   /** When the run ended (ms), passed in from outside. */
   endedAt: number;
   seed: string;
+  difficulty: DifficultyId;
+  perk: PerkId | null;
   result: 'won' | 'lost';
   /** Set exactly when `result` is 'lost'. */
   lostReason: LostReason | null;
@@ -28,10 +33,15 @@ export interface ProgressEnvelope {
   savedAt: number;
   /** In the order they ended, oldest first. */
   runs: RunRecord[];
+  /** Stored rather than derived: it only grows, even when old runs are dropped or cleared. */
+  unlocked: UnlockId[];
 }
 
-/** Version of the cross-run record; independent of the in-run SAVE_VERSION. */
-export const PROGRESS_VERSION = 1;
+/**
+ * Version of the cross-run record; independent of the in-run SAVE_VERSION.
+ * 1: runs only. 2: difficulty and perk per run, and the unlocked list.
+ */
+export const PROGRESS_VERSION = 2;
 
 /** Only this many runs are kept; the oldest ones go first. */
 export const MAX_RUNS = 500;
@@ -72,6 +82,8 @@ export function validateRun(run: unknown): string | null {
   if (typeof run.id !== 'string' || run.id === '') return 'run.id is invalid';
   if (!isTime(run.endedAt)) return 'run.endedAt is invalid';
   if (typeof run.seed !== 'string') return 'run.seed is invalid';
+  if (!isDifficultyId(run.difficulty)) return 'run.difficulty is invalid';
+  if (!isPerkOrNull(run.perk)) return 'run.perk is invalid';
   if (run.result === 'won') {
     if (run.lostReason !== null) return 'a won run has a lostReason';
   } else if (run.result === 'lost') {
@@ -103,8 +115,20 @@ function validateRuns(runs: unknown): string | null {
   return null;
 }
 
+function validateUnlocked(unlocked: unknown): string | null {
+  if (!Array.isArray(unlocked)) return 'unlocked is not a list';
+  if (unlocked.some((id) => !(UNLOCK_IDS as readonly unknown[]).includes(id))) return 'unlocked has an unknown id';
+  return new Set(unlocked).size === unlocked.length ? null : 'unlocked repeats an id';
+}
+
+/** Version 1 runs were all played on the standard difficulty, before perks existed. */
+function upgradeV1Runs(runs: unknown): unknown {
+  if (!Array.isArray(runs)) return runs;
+  return runs.map((run: unknown) => (isObj(run) ? { ...run, difficulty: 'standard', perk: null } : run));
+}
+
 export type ParsedProgress =
-  | { kind: 'ok'; runs: RunRecord[] }
+  | { kind: 'ok'; runs: RunRecord[]; unlocked: UnlockId[] }
   | { kind: 'corrupt'; reason: string }
   /** Written by a newer version of the game: never to be overwritten. */
   | { kind: 'too-new'; version: number };
@@ -124,7 +148,10 @@ export function parseProgress(raw: string): ParsedProgress {
   }
   if (version > PROGRESS_VERSION) return { kind: 'too-new', version };
   if (!isTime(data.savedAt)) return { kind: 'corrupt', reason: 'savedAt is invalid' };
-  const problem = validateRuns(data.runs);
+  const runs = version === 1 ? upgradeV1Runs(data.runs) : data.runs;
+  const problem = validateRuns(runs) ?? (version === 1 ? null : validateUnlocked(data.unlocked));
   if (problem !== null) return { kind: 'corrupt', reason: problem };
-  return { kind: 'ok', runs: data.runs as RunRecord[] };
+  const valid = runs as RunRecord[];
+  // Runs finished before unlocks existed still earn them.
+  return { kind: 'ok', runs: valid, unlocked: version === 1 ? newUnlocks(valid, []) : (data.unlocked as UnlockId[]) };
 }

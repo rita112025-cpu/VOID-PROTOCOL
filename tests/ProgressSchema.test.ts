@@ -5,6 +5,8 @@ const won: RunRecord = {
   id: 'run-1',
   endedAt: 1_700_000_000_000,
   seed: 'T2722',
+  difficulty: 'standard',
+  perk: null,
   result: 'won',
   lostReason: null,
   turns: 32,
@@ -16,7 +18,7 @@ const won: RunRecord = {
   skills: [{ id: 'power-strike', level: 1 }],
 };
 const lost: RunRecord = { ...won, id: 'run-2', result: 'lost', lostReason: 'suffocation', bossDefeated: false, weapon: null, armor: null, chip: null, skills: [] };
-const file = (patch: Record<string, unknown> = {}) => JSON.stringify({ version: 1, savedAt: 5, runs: [won, lost], ...patch });
+const file = (patch: Record<string, unknown> = {}) => JSON.stringify({ version: 2, savedAt: 5, runs: [won, lost], unlocked: ['hard'], ...patch });
 
 describe('validateRun', () => {
   it('accepts a full win, a bare loss and every lost reason', () => {
@@ -64,8 +66,8 @@ describe('validateRun', () => {
 
 describe('parseProgress', () => {
   it('reads a valid record unchanged, and an empty one', () => {
-    expect(parseProgress(file())).toEqual({ kind: 'ok', runs: [won, lost] });
-    expect(parseProgress(file({ runs: [] }))).toEqual({ kind: 'ok', runs: [] });
+    expect(parseProgress(file())).toEqual({ kind: 'ok', runs: [won, lost], unlocked: ['hard'] });
+    expect(parseProgress(file({ runs: [] }))).toEqual({ kind: 'ok', runs: [], unlocked: ['hard'] });
   });
 
   it.each([
@@ -91,6 +93,6 @@ describe('parseProgress', () => {
   });
 
   it('a newer version is its own answer, whatever its contents', () => {
-    expect(parseProgress(JSON.stringify({ version: 2, other: true }))).toEqual({ kind: 'too-new', version: 2 });
+    expect(parseProgress(JSON.stringify({ version: 3, other: true }))).toEqual({ kind: 'too-new', version: 3 });
   });
 });

@@ -17,6 +17,8 @@ const record = (id: string, turns: number, result: 'won' | 'lost' = 'won'): RunR
   id,
   endedAt: 1,
   seed: 's',
+  difficulty: 'standard',
+  perk: null,
   result,
   lostReason: result === 'lost' ? 'enemy' : null,
   turns,

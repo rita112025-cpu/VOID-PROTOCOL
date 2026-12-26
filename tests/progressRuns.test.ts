@@ -6,6 +6,8 @@ const run = (id: string, result: 'won' | 'lost', endedAt = 1): RunRecord => ({
   id,
   endedAt,
   seed: 's',
+  difficulty: 'standard',
+  perk: null,
   result,
   lostReason: result === 'lost' ? 'enemy' : null,
   turns: 5,

@@ -40,6 +40,8 @@ describe('runRecord', () => {
       id: 'a',
       endedAt: 99,
       seed: 'result',
+      difficulty: 'standard',
+      perk: null,
       result: 'won',
       lostReason: null,
       turns: 32,
