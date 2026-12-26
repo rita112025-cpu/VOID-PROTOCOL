@@ -1,8 +1,9 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import type { GameState } from '../core/GameState';
-import { randomSeed } from '../platform/randomSeed';
+import type { ProgressLoad } from '../systems/ProgressStore';
 import type { LoadResult, RunInfo } from '../systems/SaveSystem';
 import { ConfirmDialog } from './ConfirmDialog';
+import { progressProblem } from './progressView';
 import { resumable } from './resume';
 import { describeLoadProblem, manualLoadPrompt, migrationNotice, newGamePrompt, type ConfirmPrompt, type LoadProblem } from './saveMessages';
 
@@ -13,10 +14,13 @@ export interface MenuSaves {
 
 interface MainMenuProps {
   saves: MenuSaves;
+  progress: ProgressLoad;
   startError: string | null;
-  onStart: (seed: string) => void;
+  /** Null asks for a random seed. */
+  onStart: (seed: string | null) => void;
   /** `run` comes from the same save as `state`; undefined when that save has none. */
   onContinue: (state: GameState, run: RunInfo | undefined) => void;
+  onOpenProgress: () => void;
 }
 
 function runOf(result: LoadResult): RunInfo | undefined {
@@ -41,7 +45,7 @@ function SaveProblem({ problem }: { problem: LoadProblem }) {
   );
 }
 
-export function MainMenu({ saves, startError, onStart, onContinue }: MainMenuProps) {
+export function MainMenu({ saves, progress, startError, onStart, onContinue, onOpenProgress }: MainMenuProps) {
   const [seed, setSeed] = useState('');
   const autoState = resumable(saves.auto);
   const manualState = resumable(saves.manual);
@@ -68,7 +72,7 @@ export function MainMenu({ saves, startError, onStart, onContinue }: MainMenuPro
   const cancelManualLoad = useCallback(() => setPendingManualLoad(null), []);
 
   const cancelNewGame = useCallback(() => setPendingNewGame(null), []);
-  const startNewGame = (): void => onStart(seed.trim() || randomSeed());
+  const startNewGame = (): void => onStart(seed.trim() || null);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -94,6 +98,12 @@ export function MainMenu({ saves, startError, onStart, onContinue }: MainMenuPro
               <SaveProblem key={problem.title} problem={problem} />
             ))}
           </ul>
+        )}
+
+        {progress.kind === 'corrupt' && (
+          <p className="mt-6 rounded border border-amber-700 bg-amber-950/40 p-2 text-xs text-amber-200" role="status" data-testid="menu-progress-problem">
+            {progressProblem(progress)}
+          </p>
         )}
 
         {(autoState || manualState) && (
@@ -148,6 +158,13 @@ export function MainMenu({ saves, startError, onStart, onContinue }: MainMenuPro
             </p>
           )}
         </form>
+        <button
+          type="button"
+          onClick={onOpenProgress}
+          className="mt-3 w-full rounded border border-slate-600 py-2 tracking-widest text-slate-300 hover:border-cyan-500 hover:text-cyan-200"
+        >
+          紀錄
+        </button>
       </section>
 
       {pendingManualLoad && manualState && (

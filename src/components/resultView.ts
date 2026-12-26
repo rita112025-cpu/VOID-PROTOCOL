@@ -49,6 +49,12 @@ export function isFewestTurnsWin(runs: readonly RunRecord[], runId: string, stat
   return runs.every((run) => run.id === runId || run.result !== 'won' || run.turns > own.turns);
 }
 
+/** Tells the player that older records were unreadable and set aside when this run was recorded, or null. */
+export function recordBackupNotice(result: RecordResult | null): string | null {
+  if (result === null || !result.ok || result.backupKey === null) return null;
+  return `舊的遊戲紀錄已損壞，已備份至 ${result.backupKey}，紀錄從這一局重新開始。`;
+}
+
 /** Why this finished run is missing from the records, or null when it is not. */
 export function missingRecordNotice(run: RunInfo | undefined, result: RecordResult | null): string | null {
   if (run === undefined) return '這一局在更新前開始，不列入紀錄。';

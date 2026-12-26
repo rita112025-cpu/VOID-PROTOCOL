@@ -17,7 +17,7 @@ import { LevelUpDialog } from './LevelUpDialog';
 import { canSaveManually, saveManually } from './manualSave';
 import { EVENT_OPTIONS } from '../data/events';
 import { ResultDialog } from './ResultDialog';
-import { isFewestTurnsWin, missingRecordNotice, resultView } from './resultView';
+import { isFewestTurnsWin, missingRecordNotice, recordBackupNotice, resultView } from './resultView';
 import { recordFinishedRun } from './runResult';
 import { SkillPanel } from './SkillPanel';
 import { offerOptions } from './skillView';
@@ -52,9 +52,11 @@ interface GameScreenProps {
   onRestart: (seed: string) => void;
   /** Start a fresh run with a random seed; the button is left out without it. */
   onNewGame?: () => void;
+  /** Leave the finished run for the history; the button is left out without it. */
+  onHistory?: () => void;
 }
 
-export function GameScreen({ initialState, saveSystem, run, progressStore, onExit, onRestart, onNewGame }: GameScreenProps) {
+export function GameScreen({ initialState, saveSystem, run, progressStore, onExit, onRestart, onNewGame, onHistory }: GameScreenProps) {
   const [state, dispatch] = useReducer(applyAction, initialState);
   const runSaves = useMemo(() => savesForRun(saveSystem, run), [saveSystem, run]);
   const [autosaveEnabled, setAutosaveEnabled] = useState(true);
@@ -184,9 +186,10 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
       <ResultDialog
         view={ended}
         newBest={recorded?.newBest ?? false}
-        notice={missingRecordNotice(run, recorded?.result ?? null)}
+        notice={missingRecordNotice(run, recorded?.result ?? null) ?? recordBackupNotice(recorded?.result ?? null)}
         onRestart={() => onRestart(state.seed)}
         onNewGame={onNewGame}
+        onHistory={onHistory}
         onClose={closeResult}
         onExit={onExit}
       />

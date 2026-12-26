@@ -4,10 +4,12 @@ import type { ResultView } from './resultView';
 interface ResultDialogProps {
   view: ResultView;
   newBest: boolean;
-  /** Why the run is not in the records, or null. */
+  /** Something to know about how the run was recorded, or null. */
   notice: string | null;
   onRestart: () => void;
   onNewGame?: (() => void) | undefined;
+  /** Leaves the run for the history; the button is left out without it. */
+  onHistory?: (() => void) | undefined;
   onClose: () => void;
   onExit: () => void;
 }
@@ -20,7 +22,7 @@ const SECONDARY = 'rounded border border-slate-600 py-2 text-sm text-slate-200 h
  * the run by accident. Clicking the backdrop does nothing for the same reason.
  * Escape closes the dialog to look at the map; Tab stays inside.
  */
-export function ResultDialog({ view, newBest, notice, onRestart, onNewGame, onClose, onExit }: ResultDialogProps) {
+export function ResultDialog({ view, newBest, notice, onRestart, onNewGame, onHistory, onClose, onExit }: ResultDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -91,6 +93,11 @@ export function ResultDialog({ view, newBest, notice, onRestart, onNewGame, onCl
           {onNewGame && (
             <button type="button" onClick={onNewGame} className={`col-span-2 ${SECONDARY}`}>
               開新局（隨機 Seed）
+            </button>
+          )}
+          {onHistory && (
+            <button type="button" onClick={onHistory} className={`col-span-2 ${SECONDARY}`}>
+              看歷史
             </button>
           )}
           <button type="button" onClick={onClose} className={SECONDARY}>
