@@ -22,6 +22,7 @@ import { getRoom, roomAt, roomContains } from '../../src/world/GameMap';
 import { bossDoorway } from '../../src/world/GuardianSpawner';
 import { decide, type BotKind } from './bots';
 import { REFUSALS_BEFORE_END, STUCK_TURNS, TURN_LIMIT } from './simulate';
+import type { SkillId } from '../../src/data/skills';
 
 export type DamageSource =
   | 'ordinary'
@@ -85,6 +86,8 @@ export interface MeasuredRun {
   healing: number;
   energySpent: number;
   energyGained: number;
+  /** How often each skill was used successfully; skills never used are absent. */
+  skillUses: Partial<Record<SkillId, number>>;
   damageBySource: Record<DamageSource, number>;
   /** Boss shots/melee/blasts plus summoned-drone hits. */
   bossDamageTaken: number;
@@ -178,6 +181,7 @@ export function runMeasured(seed: string, bot: BotKind, options: MeasureOptions 
   let healing = 0;
   let energySpent = 0;
   let energyGained = 0;
+  const skillUses: MeasuredRun['skillUses'] = {};
   let enteredExitRoom = false;
   let reachedBossRoom = false;
   let bossActivated = false;
@@ -220,6 +224,7 @@ export function runMeasured(seed: string, bot: BotKind, options: MeasureOptions 
     const before = state;
     state = applyAction(state, action);
     refusals = hasGameplayChange(before, state) ? 0 : refusals + 1;
+    if (action.type === 'useSkill' && refusals === 0) skillUses[action.skill] = (skillUses[action.skill] ?? 0) + 1;
     observe(state);
 
     const hpDelta = state.player.stats.hp - before.player.stats.hp;
@@ -353,6 +358,7 @@ export function runMeasured(seed: string, bot: BotKind, options: MeasureOptions 
     healing,
     energySpent,
     energyGained,
+    skillUses,
     damageBySource,
     bossDamageTaken,
     finalWeapon: state.player.equipment.weapon,

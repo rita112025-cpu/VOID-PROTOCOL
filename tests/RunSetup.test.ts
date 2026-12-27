@@ -68,13 +68,13 @@ describe('applyRunSetup', () => {
   });
 
   it.each([
-    ['repair-training', 'emergency-repair'],
-    ['strike-training', 'power-strike'],
-    ['pulse-training', 'pulse-wave'],
-  ] as const)('%s starts with %s at level 1 for half the energy, and nothing else', (perk, skill) => {
+    ['repair-training', 'emergency-repair', 10],
+    ['strike-training', 'power-strike', 10],
+    ['pulse-training', 'pulse-wave', 15],
+  ] as const)('%s starts with %s at level 1 and %i of 20 energy, and nothing else', (perk, skill, energy) => {
     const { player, ...rest } = applyRunSetup(start, { difficulty: 'standard', perk });
     const { player: before, ...restBefore } = start;
-    expect(player).toEqual({ ...before, stats: { ...before.stats, energy: 10 }, skills: [{ id: skill, level: 1 }] });
+    expect(player).toEqual({ ...before, stats: { ...before.stats, energy }, skills: [{ id: skill, level: 1 }] });
     expect(rest).toEqual(restBefore);
   });
 

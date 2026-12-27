@@ -3,7 +3,7 @@ import type { SkillId } from './skills';
 /**
  * Choices made before a run starts (docs/PHASE5_PLAN.md 4). Ids are stored in
  * saves and in the progress record: only ever add some, never remove or rename.
- * The numbers are proposals until the balance step approves them.
+ * The numbers were measured and approved: docs/BALANCE.md, Phase 5 step 7.
  */
 export type DifficultyId = 'standard' | 'hard' | 'extreme';
 export type PerkId = 'repair-training' | 'strike-training' | 'pulse-training';
@@ -48,7 +48,7 @@ export interface PerkDef {
 export const PERK_DEFS: Readonly<Record<PerkId, PerkDef>> = {
   'repair-training': { name: '維修專長', skill: 'emergency-repair', startingEnergy: 10 },
   'strike-training': { name: '強襲專長', skill: 'power-strike', startingEnergy: 10 },
-  'pulse-training': { name: '脈衝專長', skill: 'pulse-wave', startingEnergy: 10 },
+  'pulse-training': { name: '脈衝專長', skill: 'pulse-wave', startingEnergy: 15 },
 };
 
 export type UnlockRule =
