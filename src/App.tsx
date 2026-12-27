@@ -4,11 +4,14 @@ import type { GameState } from './core/GameState';
 import { GameScreen } from './components/GameScreen';
 import { MainMenu, type MenuSaves } from './components/MainMenu';
 import { ProgressScreen } from './components/ProgressScreen';
+import { isSetupUnlocked, setupOf, unlockedOf } from './components/setupView';
+import { STANDARD_SETUP, type RunSetup } from './data/runSetup';
 import { createBrowserProgressStore } from './platform/browserProgressStore';
 import { createBrowserSaveSystem } from './platform/browserSaveSystem';
 import { randomSeed } from './platform/randomSeed';
 import { newRunId } from './platform/runId';
 import type { ProgressLoad } from './systems/ProgressStore';
+import { applyRunSetup } from './systems/RunSetup';
 import type { RunInfo } from './systems/SaveSystem';
 import { MapGenerationError } from './world/MapGenerator';
 
@@ -41,6 +44,12 @@ export function startRandomRun(nextSeed: () => string = randomSeed, start: (seed
   return null;
 }
 
+/** A new run with this setup, and what every save of it carries. Null seed for a random one; null when no map could be generated. */
+export function newRun(seed: string | null, setup: Readonly<RunSetup>, id: string): { state: GameState; run: RunInfo } | null {
+  const state = seed === null ? startRandomRun() : tryStartRun(seed);
+  return state === null ? null : { state: applyRunSetup(state, setup), run: { id, setup: { ...setup } } };
+}
+
 export function App() {
   /** `run` is undefined for a save from before runs had an id; such a run is never recorded. */
   const [game, setGame] = useState<{ state: GameState; run: RunInfo | undefined } | null>(null);
@@ -55,6 +64,8 @@ export function App() {
   /** Which screen shows when no game is open. */
   const [showProgress, setShowProgress] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  /** Offered first in the menu; forgotten when the page is reloaded. */
+  const [lastSetup, setLastSetup] = useState<Readonly<RunSetup>>(STANDARD_SETUP);
 
   const openGame = (state: GameState, run: RunInfo | undefined): void => {
     setGame({ state, run });
@@ -71,10 +82,11 @@ export function App() {
   };
 
   /** Null starts a run with a random seed. */
-  const startGame = (seed: string | null): void => {
-    const state = seed === null ? startRandomRun() : tryStartRun(seed);
-    if (state !== null) {
-      openGame(state, { id: newRunId() });
+  const startGame = (seed: string | null, setup: Readonly<RunSetup>): void => {
+    const started = newRun(seed, setup, newRunId());
+    if (started !== null) {
+      openGame(started.state, started.run);
+      setLastSetup(setup);
       setStartError(null);
       return;
     }
@@ -99,12 +111,17 @@ export function App() {
     );
   }
   if (!game) {
+    const unlocked = unlockedOf(progress);
     return (
       <MainMenu
         saves={saves}
         progress={progress}
         startError={startError}
-        onStart={startGame}
+        initialSetup={isSetupUnlocked(lastSetup, unlocked) ? lastSetup : STANDARD_SETUP}
+        onStart={(seed, setup) => {
+          if (isSetupUnlocked(setup, unlocked)) startGame(seed, setup);
+          else setStartError('選擇的難度或能力尚未解鎖。');
+        }}
         onContinue={openGame}
         onOpenProgress={() => leaveGame(true)}
       />
@@ -117,8 +134,8 @@ export function App() {
       run={game.run}
       saveSystem={saveSystem}
       progressStore={progressStore}
-      onRestart={startGame}
-      onNewGame={() => startGame(null)}
+      onRestart={(seed) => startGame(seed, setupOf(game.run))}
+      onNewGame={() => startGame(null, setupOf(game.run))}
       onHistory={() => leaveGame(true)}
       onExit={() => leaveGame(false)}
     />

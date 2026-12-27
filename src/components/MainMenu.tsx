@@ -1,11 +1,14 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import type { GameState } from '../core/GameState';
+import { STANDARD_SETUP, type RunSetup } from '../data/runSetup';
 import type { ProgressLoad } from '../systems/ProgressStore';
 import type { LoadResult, RunInfo } from '../systems/SaveSystem';
 import { ConfirmDialog } from './ConfirmDialog';
 import { progressProblem } from './progressView';
 import { resumable } from './resume';
 import { describeLoadProblem, manualLoadPrompt, migrationNotice, newGamePrompt, type ConfirmPrompt, type LoadProblem } from './saveMessages';
+import { SetupDialog } from './SetupDialog';
+import { unlockedOf, unlocksProblem } from './setupView';
 
 export interface MenuSaves {
   auto: LoadResult;
@@ -16,8 +19,10 @@ interface MainMenuProps {
   saves: MenuSaves;
   progress: ProgressLoad;
   startError: string | null;
+  /** Chosen first when a new run is set up; the standard setup without it. */
+  initialSetup?: Readonly<RunSetup>;
   /** Null asks for a random seed. */
-  onStart: (seed: string | null) => void;
+  onStart: (seed: string | null, setup: RunSetup) => void;
   /** `run` comes from the same save as `state`; undefined when that save has none. */
   onContinue: (state: GameState, run: RunInfo | undefined) => void;
   onOpenProgress: () => void;
@@ -45,7 +50,7 @@ function SaveProblem({ problem }: { problem: LoadProblem }) {
   );
 }
 
-export function MainMenu({ saves, progress, startError, onStart, onContinue, onOpenProgress }: MainMenuProps) {
+export function MainMenu({ saves, progress, startError, initialSetup = STANDARD_SETUP, onStart, onContinue, onOpenProgress }: MainMenuProps) {
   const [seed, setSeed] = useState('');
   const autoState = resumable(saves.auto);
   const manualState = resumable(saves.manual);
@@ -59,7 +64,7 @@ export function MainMenu({ saves, progress, startError, onStart, onContinue, onO
     return notice === null ? [] : [`${label}：${notice}`];
   });
   const [pendingManualLoad, setPendingManualLoad] = useState<ConfirmPrompt | null>(null);
-  const [pendingNewGame, setPendingNewGame] = useState<ConfirmPrompt | null>(null);
+  const [settingUp, setSettingUp] = useState(false);
   const problems = [describeLoadProblem('自動存檔', saves.auto), describeLoadProblem('手動存檔', saves.manual)].filter(
     (p): p is LoadProblem => p !== null,
   );
@@ -71,20 +76,18 @@ export function MainMenu({ saves, progress, startError, onStart, onContinue, onO
   };
   const cancelManualLoad = useCallback(() => setPendingManualLoad(null), []);
 
-  const cancelNewGame = useCallback(() => setPendingNewGame(null), []);
-  const startNewGame = (): void => onStart(seed.trim() || null);
+  const cancelSetup = useCallback(() => setSettingUp(false), []);
+  const chosenSeed = seed.trim() || null;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    const prompt = newGamePrompt(saves.auto);
-    if (prompt) setPendingNewGame(prompt);
-    else startNewGame();
+    setSettingUp(true);
   };
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_center,#0c1a24_0%,#05080d_70%)]">
       {/* inert keeps the menu behind an open dialog out of reach of Tab, clicks and Enter. */}
-      <section inert={pendingManualLoad !== null || pendingNewGame !== null} className="w-[28rem] rounded-lg border border-cyan-900/60 bg-slate-950/80 p-8 shadow-[0_0_40px_rgba(34,211,238,0.08)]">
+      <section inert={pendingManualLoad !== null || settingUp} className="w-[28rem] rounded-lg border border-cyan-900/60 bg-slate-950/80 p-8 shadow-[0_0_40px_rgba(34,211,238,0.08)]">
         <p className="text-xs tracking-[0.4em] text-cyan-500/70">EMERGENCY PROTOCOL ACTIVE</p>
         <h1 className="mt-2 text-4xl font-bold tracking-widest text-cyan-300">VOID PROTOCOL</h1>
         <p className="mt-1 text-lg text-slate-400">虛空協議</p>
@@ -179,15 +182,17 @@ export function MainMenu({ saves, progress, startError, onStart, onContinue, onO
           }}
         />
       )}
-      {pendingNewGame && (
-        <ConfirmDialog
-          title={pendingNewGame.title}
-          message={pendingNewGame.message}
-          confirmLabel="開始新遊戲"
-          onCancel={cancelNewGame}
-          onConfirm={() => {
-            setPendingNewGame(null);
-            startNewGame();
+      {settingUp && (
+        <SetupDialog
+          seed={chosenSeed}
+          initial={initialSetup}
+          unlocked={unlockedOf(progress)}
+          problem={unlocksProblem(progress)}
+          warning={newGamePrompt(saves.auto)?.message ?? null}
+          onCancel={cancelSetup}
+          onStart={(setup) => {
+            setSettingUp(false);
+            onStart(chosenSeed, setup);
           }}
         />
       )}

@@ -6,6 +6,7 @@ import { ResultDialog } from '../src/components/ResultDialog';
 import { isFewestTurnsWin, missingRecordNotice, resultView } from '../src/components/resultView';
 import { startRun } from '../src/core/GameEngine';
 import type { GameState } from '../src/core/GameState';
+import type { UnlockId } from '../src/data/runSetup';
 import type { RunRecord } from '../src/systems/ProgressSchema';
 import { createSaveSystem } from '../src/systems/SaveSystem';
 import { withPlayer } from './helpers/loadout';
@@ -67,7 +68,20 @@ describe('resultView', () => {
   });
 });
 
+describe('the setup in the result', () => {
+  it('is the first row when it is known', () => {
+    expect(resultView(won, { difficulty: 'hard', perk: 'repair-training' })!.rows[0]).toEqual(['難度', '困難・維修專長']);
+    expect(resultView(won, { difficulty: 'standard', perk: null })!.rows[0]).toEqual(['難度', '標準']);
+  });
+});
+
 describe('isFewestTurnsWin', () => {
+  it('compares only with wins on the same difficulty', () => {
+    const hard = (id: string, turns: number): RunRecord => ({ ...record(id, turns), difficulty: 'hard' });
+    expect(isFewestTurnsWin([record('old', 5), hard('me', 30)], 'me', won)).toBe(true);
+    expect(isFewestTurnsWin([hard('old', 5), hard('me', 30)], 'me', won)).toBe(false);
+  });
+
   it('a first win counts, whatever was lost before', () => {
     expect(isFewestTurnsWin([record('old', 3, 'lost'), record('me', 30)], 'me', won)).toBe(true);
   });
@@ -91,7 +105,7 @@ describe('isFewestTurnsWin', () => {
 describe('missingRecordNotice', () => {
   const run = { id: 'me' };
   it('explains old runs and failures, and is silent when the run was recorded', () => {
-    expect(missingRecordNotice(undefined, null)).toBe('這一局在更新前開始，不列入紀錄。');
+    expect(missingRecordNotice(undefined, null)).toBe('這一局的開局資料和目前版本不同，不列入紀錄。');
     expect(missingRecordNotice(run, { ok: false, error: 'write-failed', detail: 'full' })).toBe('這一局沒有記錄成功（full）。');
     expect(missingRecordNotice(run, { ok: false, error: 'too-new', detail: 'x' })).toContain('請重新整理頁面');
     expect(missingRecordNotice(run, { ok: true, change: 'added', backupKey: null })).toBeNull();
@@ -129,6 +143,31 @@ describe('the dialog on screen', () => {
     expect([...dialog.matchAll(/<button[^>]*>([^<]*)</g)].map((match) => match[1])).toEqual(['以相同 Seed 再玩', '開新局（隨機 Seed）', '看地圖', '回主選單']);
     expect(html).toContain('看結算');
     expect(html).not.toMatch(/win-card|game-over|重新開始/);
+  });
+
+  it('shows the setup of the run, and none for a run that cannot be recorded', () => {
+    const header = (run: Parameters<typeof GameScreen>[0]['run']) =>
+      /data-testid="setup">([^<]*)/.exec(
+        renderToStaticMarkup(
+          createElement(GameScreen, {
+            initialState: playing,
+            run,
+            saveSystem: createSaveSystem({ storage: { getItem: () => null, setItem: noop }, now: () => 1 }),
+            onExit: noop,
+            onRestart: noop,
+          }),
+        ),
+      )?.[1];
+    expect(header({ id: 'me', setup: { difficulty: 'extreme', perk: 'strike-training' } })).toBe('極限・強襲專長');
+    expect(header({ id: 'me' })).toBe('標準');
+    expect(header(undefined)).toBeUndefined();
+  });
+
+  it('names what the run unlocked, only when there is something', () => {
+    const render = (unlocked: UnlockId[]) =>
+      renderToStaticMarkup(createElement(ResultDialog, { view: resultView(won)!, newBest: false, unlocked, notice: null, onRestart: noop, onClose: noop, onExit: noop }));
+    expect(render(['hard', 'strike-training'])).toContain('新解鎖：困難難度、強襲專長');
+    expect(render([])).not.toContain('new-unlocks');
   });
 
   it('shows the new-best mark and the notice only when asked to', () => {

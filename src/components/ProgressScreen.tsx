@@ -1,22 +1,25 @@
 import { useCallback, useMemo, useState } from 'react';
+import type { RunSetup } from '../data/runSetup';
 import { MAX_RUNS } from '../systems/ProgressSchema';
 import type { ClearResult, ProgressLoad } from '../systems/ProgressStore';
 import type { LoadResult } from '../systems/SaveSystem';
 import { ConfirmDialog } from './ConfirmDialog';
 import { clearPrompt, describeClear, historyRows, progressProblem, progressStats, statRows } from './progressView';
 import { newGamePrompt, type ConfirmPrompt } from './saveMessages';
+import { setupLabel } from './setupView';
 
 interface ProgressScreenProps {
   progress: ProgressLoad;
   /** The auto save a replay would replace, to warn about it first. */
   auto: LoadResult;
   startError: string | null;
-  onReplay: (seed: string) => void;
+  /** Plays the same run again: its seed with its own setup. */
+  onReplay: (seed: string, setup: RunSetup) => void;
   onClear: () => ClearResult;
   onBack: () => void;
 }
 
-type Pending = { prompt: ConfirmPrompt } & ({ kind: 'clear' } | { kind: 'replay'; seed: string });
+type Pending = { prompt: ConfirmPrompt } & ({ kind: 'clear' } | { kind: 'replay'; seed: string; setup: RunSetup });
 
 /** Statistics and history of every recorded run, with a way to clear them. */
 export function ProgressScreen({ progress, auto, startError, onReplay, onClear, onBack }: ProgressScreenProps) {
@@ -29,15 +32,15 @@ export function ProgressScreen({ progress, auto, startError, onReplay, onClear, 
   const problem = progressProblem(progress);
   const clearing = clearPrompt(progress);
 
-  const requestReplay = (seed: string): void => {
+  const requestReplay = (seed: string, setup: RunSetup): void => {
     const prompt = newGamePrompt(auto);
-    if (prompt) setPending({ kind: 'replay', seed, prompt });
-    else onReplay(seed);
+    if (prompt) setPending({ kind: 'replay', seed, setup, prompt });
+    else onReplay(seed, setup);
   };
 
   const confirm = (action: Pending): void => {
     setPending(null);
-    if (action.kind === 'replay') onReplay(action.seed);
+    if (action.kind === 'replay') onReplay(action.seed, action.setup);
     else setCleared(onClear());
   };
 
@@ -98,6 +101,7 @@ export function ProgressScreen({ progress, auto, startError, onReplay, onClear, 
                   <tr>
                     <th className="w-36 px-3 py-2 font-normal">時間</th>
                     <th className="w-36 px-3 py-2 font-normal">結果</th>
+                    <th className="w-36 px-3 py-2 font-normal">難度與能力</th>
                     <th className="w-16 px-3 py-2 font-normal">回合</th>
                     <th className="w-16 px-3 py-2 font-normal">等級</th>
                     <th className="px-3 py-2 font-normal">Seed</th>
@@ -111,13 +115,14 @@ export function ProgressScreen({ progress, auto, startError, onReplay, onClear, 
                     <tr key={row.id} className="border-t border-slate-800 text-slate-300">
                       <td className="px-3 py-1.5 font-mono text-xs">{row.time}</td>
                       <td className={`px-3 py-1.5 ${row.won ? 'text-teal-300' : 'text-rose-300'}`}>{row.result}</td>
+                      <td className="px-3 py-1.5">{setupLabel(row.setup)}</td>
                       <td className="px-3 py-1.5">{row.turns}</td>
                       <td className="px-3 py-1.5">Lv {row.level}</td>
                       <td className="px-3 py-1.5 font-mono text-xs break-all">{row.seed}</td>
                       <td className="px-3 py-1.5">
                         <button
                           type="button"
-                          onClick={() => requestReplay(row.seed)}
+                          onClick={() => requestReplay(row.seed, row.setup)}
                           aria-label={`以 Seed ${row.seed} 再玩`}
                           className="rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:border-cyan-500 hover:text-cyan-200"
                         >

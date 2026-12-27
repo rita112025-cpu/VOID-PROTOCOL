@@ -1,9 +1,13 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
+import type { UnlockId } from '../data/runSetup';
 import type { ResultView } from './resultView';
+import { unlockName } from './setupView';
 
 interface ResultDialogProps {
   view: ResultView;
   newBest: boolean;
+  /** What this run unlocked. */
+  unlocked?: readonly UnlockId[] | undefined;
   /** Something to know about how the run was recorded, or null. */
   notice: string | null;
   onRestart: () => void;
@@ -22,7 +26,7 @@ const SECONDARY = 'rounded border border-slate-600 py-2 text-sm text-slate-200 h
  * the run by accident. Clicking the backdrop does nothing for the same reason.
  * Escape closes the dialog to look at the map; Tab stays inside.
  */
-export function ResultDialog({ view, newBest, notice, onRestart, onNewGame, onHistory, onClose, onExit }: ResultDialogProps) {
+export function ResultDialog({ view, newBest, unlocked = [], notice, onRestart, onNewGame, onHistory, onClose, onExit }: ResultDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -77,6 +81,11 @@ export function ResultDialog({ view, newBest, notice, onRestart, onNewGame, onHi
             </div>
           ))}
         </dl>
+        {unlocked.length > 0 && (
+          <p className="mt-4 rounded border border-teal-600 bg-teal-950/50 px-2 py-1 text-sm text-teal-200" role="status" data-testid="new-unlocks">
+            新解鎖：{unlocked.map(unlockName).join('、')}（回主選單開新遊戲時可選）
+          </p>
+        )}
         {notice !== null && (
           <p className="mt-4 rounded border border-amber-700 bg-amber-950/40 px-2 py-1 text-xs break-words text-amber-200" role="status" data-testid="record-notice">
             {notice}

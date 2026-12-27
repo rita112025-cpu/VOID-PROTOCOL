@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { enemyAt, nearestTarget } from '../combat/targeting';
 import { applyAction, type GameAction } from '../core/GameEngine';
 import type { GameState } from '../core/GameState';
+import type { UnlockId } from '../data/runSetup';
 import type { Position } from '../core/geometry';
 import { GameCanvas } from '../rendering/GameCanvas';
 import { autosaveOnChange } from '../systems/Autosave';
@@ -19,6 +20,7 @@ import { EVENT_OPTIONS } from '../data/events';
 import { ResultDialog } from './ResultDialog';
 import { isFewestTurnsWin, missingRecordNotice, recordBackupNotice, resultView } from './resultView';
 import { recordFinishedRun } from './runResult';
+import { setupLabel, setupOf } from './setupView';
 import { SkillPanel } from './SkillPanel';
 import { offerOptions } from './skillView';
 import { groupLog } from './logView';
@@ -63,7 +65,7 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
   const [saveMessage, setSaveMessage] = useState<{ text: string; isError: boolean } | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   /** How recording the finished run went; null until it has ended (or when it has no id). */
-  const [recorded, setRecorded] = useState<{ result: RecordResult; newBest: boolean } | null>(null);
+  const [recorded, setRecorded] = useState<{ result: RecordResult; newBest: boolean; unlocked: readonly UnlockId[] } | null>(null);
   const [resultClosed, setResultClosed] = useState(false);
   const closeResult = useCallback(() => setResultClosed(true), []);
   /** Last state known to match the auto slot (or the loaded state); autosave only fires on a real change from it. */
@@ -94,7 +96,9 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
     const result = recordFinishedRun(progressStore, state, run, Date.now());
     if (result === null || run === undefined) return;
     const records = progressStore.load();
-    setRecorded({ result, newBest: records.kind === 'ok' && isFewestTurnsWin(records.runs, run.id, state) });
+    const newBest = records.kind === 'ok' && isFewestTurnsWin(records.runs, run.id, state);
+    // Recording the same end again reports nothing new, so keep what the first time unlocked.
+    setRecorded((before) => ({ result, newBest, unlocked: [...(before?.unlocked ?? []), ...((result.ok && result.unlocked) || [])] }));
   }, [state, run, progressStore]);
 
   const act = useCallback((action: GameAction): void => {
@@ -166,7 +170,8 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
   };
 
   const recentLog = groupLog(state.log).slice(-8).reverse();
-  const ended = useMemo(() => resultView(state), [state]);
+  const setup = useMemo(() => (run === undefined ? null : setupOf(run)), [run]);
+  const ended = useMemo(() => resultView(state, setup), [state, setup]);
   const resultOpen = ended !== null && !resultClosed;
   const offer = useMemo(() => (state.player.skillOffer === null ? null : offerOptions(state)), [state]);
   const eventRows = useMemo(() => eventOptions(state), [state]);
@@ -186,6 +191,7 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
       <ResultDialog
         view={ended}
         newBest={recorded?.newBest ?? false}
+        unlocked={recorded?.unlocked}
         notice={missingRecordNotice(run, recorded?.result ?? null) ?? recordBackupNotice(recorded?.result ?? null)}
         onRestart={() => onRestart(state.seed)}
         onNewGame={onNewGame}
@@ -201,6 +207,7 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
           <span data-testid="floor">FLOOR {state.floor}/{state.maxFloors}</span>
           <span data-testid="turn">TURN {state.turn}</span>
           <span>SEED {state.seed}</span>
+          {setup !== null && <span data-testid="setup">{setupLabel(setup)}</span>}
         </div>
         <button
           type="button"

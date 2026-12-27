@@ -1,4 +1,5 @@
 import type { LostReason } from '../core/GameState';
+import { DIFFICULTY_DEFS, DIFFICULTY_IDS, type DifficultyId, type RunSetup } from '../data/runSetup';
 import type { RunRecord } from '../systems/ProgressSchema';
 import type { ClearResult, ProgressLoad } from '../systems/ProgressStore';
 import { defeatTitle } from './playerView';
@@ -10,8 +11,8 @@ export interface ProgressStats {
   /** Percent with at most one decimal, so one win in 500 runs does not read as 0. */
   winRate: number;
   lostBy: Record<LostReason, number>;
-  /** Null until the first win. */
-  fewestTurns: number | null;
+  /** Per difficulty, since they are not comparable; one without a win is absent. */
+  fewestTurns: Partial<Record<DifficultyId, number>>;
   highestLevel: number;
   bossDefeated: number;
 }
@@ -22,12 +23,14 @@ export function progressStats(runs: readonly RunRecord[]): ProgressStats | null 
   const wins = runs.filter((run) => run.result === 'won');
   const lostBy: Record<LostReason, number> = { enemy: 0, suffocation: 0, event: 0 };
   for (const run of runs) if (run.lostReason !== null) lostBy[run.lostReason]++;
+  const fewestTurns: ProgressStats['fewestTurns'] = {};
+  for (const { difficulty, turns } of wins) fewestTurns[difficulty] = Math.min(turns, fewestTurns[difficulty] ?? Infinity);
   return {
     total: runs.length,
     wins: wins.length,
     winRate: Number(((wins.length / runs.length) * 100).toFixed(1)),
     lostBy,
-    fewestTurns: wins.length === 0 ? null : Math.min(...wins.map((run) => run.turns)),
+    fewestTurns,
     highestLevel: Math.max(...runs.map((run) => run.level)),
     bossDefeated: runs.filter((run) => run.bossDefeated).length,
   };
@@ -36,10 +39,14 @@ export function progressStats(runs: readonly RunRecord[]): ProgressStats | null 
 /** Label and value of each statistic, in the order shown. */
 export function statRows(stats: ProgressStats): ReadonlyArray<readonly [string, string]> {
   const { enemy, suffocation, event } = stats.lostBy;
+  const fewest = DIFFICULTY_IDS.flatMap((id) => {
+    const turns = stats.fewestTurns[id];
+    return turns === undefined ? [] : [`${DIFFICULTY_DEFS[id].name} ${turns} 回合`];
+  });
   return [
     ['總局數', `${stats.total} 局`],
     ['通關', `${stats.wins} 局（${stats.winRate}%）`],
-    ['最少回合通關', stats.fewestTurns === null ? '尚未通關' : `${stats.fewestTurns} 回合`],
+    ['最少回合通關', fewest.length === 0 ? '尚未通關' : fewest.join('・')],
     ['最高等級', `Lv ${stats.highestLevel}`],
     ['擊敗 Boss', `${stats.bossDefeated} 局`],
     ['落敗原因', `被擊倒 ${enemy}・窒息 ${suffocation}・事件 ${event}`],
@@ -54,6 +61,7 @@ export interface HistoryRow {
   turns: number;
   level: number;
   seed: string;
+  setup: RunSetup;
 }
 
 /** `YYYY/MM/DD HH:MM` in the player's own time zone. */
@@ -75,6 +83,7 @@ export function historyRows(runs: readonly RunRecord[]): HistoryRow[] {
       turns: run.turns,
       level: run.level,
       seed: run.seed,
+      setup: { difficulty: run.difficulty, perk: run.perk },
     }))
     .reverse();
 }
@@ -98,10 +107,10 @@ export function progressProblem(load: ProgressLoad): string | null {
 export function clearPrompt(load: ProgressLoad): ConfirmPrompt | null {
   const kept = '自動存檔、手動存檔和設定不受影響。';
   if (load.kind === 'corrupt') {
-    return { title: '清除損壞的紀錄？', message: `會重新開始一份空的紀錄。損壞的原始資料會先備份在瀏覽器裡，不會刪除。${kept}` };
+    return { title: '清除損壞的紀錄？', message: `會重新開始一份空的紀錄。損壞的原始資料會先備份在瀏覽器裡，不會刪除。讀不出來的解鎖也會消失，要重新取得。${kept}` };
   }
   if (load.kind !== 'ok' || load.runs.length === 0) return null;
-  return { title: '清除遊戲紀錄？', message: `會清掉全部 ${load.runs.length} 局的統計和歷史，無法復原。${kept}` };
+  return { title: '清除遊戲紀錄？', message: `會清掉全部 ${load.runs.length} 局的統計和歷史，無法復原。已解鎖的難度和能力會保留。${kept}` };
 }
 
 export function describeClear(result: ClearResult): string {
