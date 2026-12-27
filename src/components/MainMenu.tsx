@@ -4,12 +4,15 @@ import { STANDARD_SETUP, type RunSetup } from '../data/runSetup';
 import type { ProgressLoad } from '../systems/ProgressStore';
 import type { LoadResult, RunInfo } from '../systems/SaveSystem';
 import { ConfirmDialog } from './ConfirmDialog';
+import { HelpButton } from './HelpButton';
+import { HelpDialog } from './HelpDialog';
 import { MuteButton, type SoundSwitch } from './MuteButton';
 import { progressProblem } from './progressView';
 import { resumable } from './resume';
 import { describeLoadProblem, manualLoadPrompt, migrationNotice, newGamePrompt, type ConfirmPrompt, type LoadProblem } from './saveMessages';
 import { SetupDialog } from './SetupDialog';
 import { unlockedOf, unlocksProblem } from './setupView';
+import { opensHelpFirst, type TutorialSwitch } from './tutorialSwitch';
 
 export interface MenuSaves {
   auto: LoadResult;
@@ -29,6 +32,8 @@ interface MainMenuProps {
   onOpenProgress: () => void;
   /** The button is left out without it. */
   sound?: SoundSwitch;
+  /** The help is left out without it. */
+  tutorial?: TutorialSwitch;
 }
 
 function runOf(result: LoadResult): RunInfo | undefined {
@@ -53,7 +58,7 @@ function SaveProblem({ problem }: { problem: LoadProblem }) {
   );
 }
 
-export function MainMenu({ saves, progress, startError, initialSetup = STANDARD_SETUP, onStart, onContinue, onOpenProgress, sound }: MainMenuProps) {
+export function MainMenu({ saves, progress, startError, initialSetup = STANDARD_SETUP, onStart, onContinue, onOpenProgress, sound, tutorial }: MainMenuProps) {
   const [seed, setSeed] = useState('');
   const autoState = resumable(saves.auto);
   const manualState = resumable(saves.manual);
@@ -68,6 +73,8 @@ export function MainMenu({ saves, progress, startError, initialSetup = STANDARD_
   });
   const [pendingManualLoad, setPendingManualLoad] = useState<ConfirmPrompt | null>(null);
   const [settingUp, setSettingUp] = useState(false);
+  /** The first new game shows the help before the setup; the button shows only the help. */
+  const [help, setHelp] = useState<'button' | 'before-setup' | null>(null);
   const problems = [describeLoadProblem('自動存檔', saves.auto), describeLoadProblem('手動存檔', saves.manual)].filter(
     (p): p is LoadProblem => p !== null,
   );
@@ -84,13 +91,20 @@ export function MainMenu({ saves, progress, startError, initialSetup = STANDARD_
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    setSettingUp(true);
+    if (opensHelpFirst(tutorial)) setHelp('before-setup');
+    else setSettingUp(true);
   };
+  const onHelpSeen = tutorial?.onHelpSeen;
+  const closeHelp = useCallback(() => {
+    if (help === 'before-setup') setSettingUp(true);
+    setHelp(null);
+    onHelpSeen?.();
+  }, [help, onHelpSeen]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_center,#0c1a24_0%,#05080d_70%)]">
       {/* inert keeps the menu behind an open dialog out of reach of Tab, clicks and Enter. */}
-      <section inert={pendingManualLoad !== null || settingUp} className="w-[28rem] rounded-lg border border-cyan-900/60 bg-slate-950/80 p-8 shadow-[0_0_40px_rgba(34,211,238,0.08)]">
+      <section inert={pendingManualLoad !== null || settingUp || help !== null} className="w-[28rem] rounded-lg border border-cyan-900/60 bg-slate-950/80 p-8 shadow-[0_0_40px_rgba(34,211,238,0.08)]">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs tracking-[0.4em] text-cyan-500/70">EMERGENCY PROTOCOL ACTIVE</p>
           {sound && <MuteButton {...sound} />}
@@ -167,14 +181,25 @@ export function MainMenu({ saves, progress, startError, initialSetup = STANDARD_
             </p>
           )}
         </form>
-        <button
-          type="button"
-          onClick={onOpenProgress}
-          className="mt-3 w-full rounded border border-slate-600 py-2 tracking-widest text-slate-300 hover:border-cyan-500 hover:text-cyan-200"
-        >
-          紀錄
-        </button>
+        <div className="mt-3 flex gap-2">
+          {tutorial && (
+            <HelpButton
+              open={help === 'button'}
+              onOpen={() => setHelp('button')}
+              className="flex-1 rounded border border-slate-600 py-2 tracking-widest text-slate-300 hover:border-cyan-500 hover:text-cyan-200"
+            />
+          )}
+          <button
+            type="button"
+            onClick={onOpenProgress}
+            className="flex-1 rounded border border-slate-600 py-2 tracking-widest text-slate-300 hover:border-cyan-500 hover:text-cyan-200"
+          >
+            紀錄
+          </button>
+        </div>
       </section>
+
+      {tutorial && help !== null && <HelpDialog hintsOn={tutorial.hintsOn} onHintsChange={tutorial.onHintsChange} onClose={closeHelp} />}
 
       {pendingManualLoad && manualState && (
         <ConfirmDialog

@@ -38,7 +38,7 @@ const STATE_OUTLINE: Readonly<Record<EnemyAiState, string>> = {
   search: '#f59e0b',
 };
 
-const COLORS = {
+export const COLORS = {
   background: '#05080d',
   wall: '#0b1220',
   wallEdge: '#1b2a3a',
@@ -52,7 +52,7 @@ const COLORS = {
 } as const;
 
 /** Subtle tint per room type so the player can read the floor layout. */
-const ROOM_TINT: Readonly<Record<RoomType, string>> = {
+export const ROOM_TINT: Readonly<Record<RoomType, string>> = {
   start: '#12303a',
   exit: '#123a34',
   enemy: '#2a1c18',

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createSoundPlayer } from './audio/soundPlayer';
 import { startRun } from './core/GameEngine';
 import type { GameState } from './core/GameState';
@@ -6,20 +6,24 @@ import { GameScreen } from './components/GameScreen';
 import { MainMenu, type MenuSaves } from './components/MainMenu';
 import { ProgressScreen } from './components/ProgressScreen';
 import { isSetupUnlocked, setupOf, unlockedOf } from './components/setupView';
+import type { TutorialSwitch } from './components/tutorialSwitch';
 import { STANDARD_SETUP, type RunSetup } from './data/runSetup';
 import { createBrowserProgressStore } from './platform/browserProgressStore';
 import { createBrowserSaveSystem } from './platform/browserSaveSystem';
 import { createBrowserSettingsStore } from './platform/browserSettingsStore';
+import { createBrowserTutorialStore } from './platform/browserTutorialStore';
 import { randomSeed } from './platform/randomSeed';
 import { newRunId } from './platform/runId';
 import type { ProgressLoad } from './systems/ProgressStore';
 import { applyRunSetup } from './systems/RunSetup';
 import type { RunInfo } from './systems/SaveSystem';
+import { afterRunEnded, defaultTutorial, type Tutorial } from './systems/TutorialStore';
 import { MapGenerationError } from './world/MapGenerator';
 
 const saveSystem = createBrowserSaveSystem();
 const progressStore = createBrowserProgressStore();
 const settingsStore = createBrowserSettingsStore();
+const tutorialStore = createBrowserTutorialStore();
 const soundPlayer = createSoundPlayer(() => new AudioContext());
 
 /** load() is read-only, so this is safe inside render-phase initializers. */
@@ -94,6 +98,27 @@ export function App() {
     [muted],
   );
 
+  const [tutorial, setTutorial] = useState<Tutorial>(() => tutorialStore.load() ?? defaultTutorial(progress.kind === 'ok' ? progress.runs.length : 0));
+  /** Kept for this page even when it cannot be stored. */
+  const updateTutorial = useCallback(
+    (next: Tutorial): void => {
+      if (next.helpSeen === tutorial.helpSeen && next.hints === tutorial.hints) return;
+      setTutorial(next);
+      tutorialStore.save(next);
+    },
+    [tutorial],
+  );
+  const tutorialSwitch = useMemo<TutorialSwitch>(
+    () => ({
+      helpSeen: tutorial.helpSeen,
+      hintsOn: tutorial.hints !== 'off',
+      onHelpSeen: () => updateTutorial({ ...tutorial, helpSeen: true }),
+      onHintsChange: (on) => updateTutorial({ ...tutorial, hints: on ? 'on' : 'off' }),
+      onRunEnded: () => updateTutorial(afterRunEnded(tutorial)),
+    }),
+    [tutorial, updateTutorial],
+  );
+
   const openGame = (state: GameState, run: RunInfo | undefined): void => {
     setGame({ state, run });
     setRunId((id) => id + 1);
@@ -152,6 +177,7 @@ export function App() {
         onContinue={openGame}
         onOpenProgress={() => leaveGame(true)}
         sound={sound}
+        tutorial={tutorialSwitch}
       />
     );
   }
@@ -164,6 +190,7 @@ export function App() {
       progressStore={progressStore}
       sound={sound}
       onSound={soundPlayer.play}
+      tutorial={tutorialSwitch}
       onRestart={(seed) => startGame(seed, setupOf(game.run))}
       onNewGame={() => startGame(null, setupOf(game.run))}
       onHistory={() => leaveGame(true)}

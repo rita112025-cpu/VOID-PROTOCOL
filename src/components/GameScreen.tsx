@@ -11,14 +11,18 @@ import type { ProgressStore, RecordResult } from '../systems/ProgressStore';
 import { savesForRun, type RunInfo, type SaveResult, type SaveSystem } from '../systems/SaveSystem';
 import { CombatPanel } from './CombatPanel';
 import { EquipmentPanel, InventoryPanel } from './InventoryPanel';
-import { dialogOptionIndex, pendingDialog } from './dialogKeys';
+import { dialogOptionIndex, gameIntent, pendingDialog } from './dialogKeys';
 import { EventDialog } from './EventDialog';
 import { eventOptions } from './eventView';
-import { keyToIntent, type KeyTarget } from './input';
+import { GAME_KEYS_ATTRIBUTE, HelpButton } from './HelpButton';
+import { HelpDialog } from './HelpDialog';
+import type { KeyTarget } from './input';
 import { LevelUpDialog } from './LevelUpDialog';
 import { canSaveManually, saveManually } from './manualSave';
 import { EVENT_OPTIONS } from '../data/events';
 import { MuteButton, type SoundSwitch } from './MuteButton';
+import { nextStep } from './nextStep';
+import { NextStepHint } from './NextStepHint';
 import { ResultDialog } from './ResultDialog';
 import { isFewestTurnsWin, missingRecordNotice, recordBackupNotice, resultView } from './resultView';
 import { recordFinishedRun } from './runResult';
@@ -28,6 +32,7 @@ import { offerOptions } from './skillView';
 import { groupLog } from './logView';
 import { backupNotice } from './saveMessages';
 import { StatusPanel } from './StatusPanel';
+import type { TutorialSwitch } from './tutorialSwitch';
 
 function describeSaveFailure(result: Exclude<SaveResult, { ok: true }>): string {
   if (result.error === 'backup-failed') {
@@ -41,7 +46,7 @@ function classifyTarget(target: EventTarget | null): KeyTarget {
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
     return 'text';
   }
-  if (target instanceof Element && target.closest('button, a, summary')) return 'button';
+  if (target instanceof Element && target.closest(`button:not([${GAME_KEYS_ATTRIBUTE}]), a, summary`)) return 'button';
   return 'other';
 }
 
@@ -62,9 +67,11 @@ interface GameScreenProps {
   sound?: SoundSwitch;
   /** Told what each step of the game sounds like. */
   onSound?: (cues: readonly SoundCue[]) => void;
+  /** The help button and the hints are left out without it. */
+  tutorial?: TutorialSwitch;
 }
 
-export function GameScreen({ initialState, saveSystem, run, progressStore, onExit, onRestart, onNewGame, onHistory, sound, onSound }: GameScreenProps) {
+export function GameScreen({ initialState, saveSystem, run, progressStore, onExit, onRestart, onNewGame, onHistory, sound, onSound, tutorial }: GameScreenProps) {
   const [state, dispatch] = useReducer(applyAction, initialState);
   const runSaves = useMemo(() => savesForRun(saveSystem, run), [saveSystem, run]);
   const [autosaveEnabled, setAutosaveEnabled] = useState(true);
@@ -79,6 +86,14 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
   /** Always the latest state, for key handlers that must not be re-registered on every change. */
   const stateRef = useRef(state);
   stateRef.current = state;
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpOpenRef = useRef(helpOpen);
+  helpOpenRef.current = helpOpen;
+  const onHelpSeen = tutorial?.onHelpSeen;
+  const closeHelp = useCallback(() => {
+    setHelpOpen(false);
+    onHelpSeen?.();
+  }, [onHelpSeen]);
 
   useEffect(() => {
     if (!autosaveEnabled) return;
@@ -161,8 +176,7 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
         else act({ type: 'chooseSkill', skill: stateRef.current.player.skillOffer![index]! });
         return;
       }
-      if (stateRef.current.status !== 'playing') return;
-      const intent = keyToIntent(info);
+      const intent = gameIntent(stateRef.current, info, helpOpenRef.current);
       if (!intent) return;
       event.preventDefault();
       if (intent.type === 'attackNearest') attackNearest();
@@ -189,6 +203,18 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
   const resultOpen = ended !== null && !resultClosed;
   const offer = useMemo(() => (state.player.skillOffer === null ? null : offerOptions(state)), [state]);
   const eventRows = useMemo(() => eventOptions(state), [state]);
+  const hintsOn = tutorial?.hintsOn ?? false;
+  const step = useMemo(() => (hintsOn ? nextStep(state) : null), [hintsOn, state]);
+  const gearRef = useRef<HTMLDivElement>(null);
+  const stepRow = step?.item === undefined ? -1 : state.player.inventory.findIndex(({ item }) => item === step.item);
+  // The button a hint asks for may be scrolled out of the gear block on a small screen.
+  useEffect(() => {
+    if (stepRow >= 0) gearRef.current?.querySelectorAll('[data-testid="inventory-list"] > li')[stepRow]?.scrollIntoView({ block: 'nearest' });
+  }, [stepRow]);
+  const onRunEnded = tutorial?.onRunEnded;
+  useEffect(() => {
+    if (state.status !== 'playing') onRunEnded?.();
+  }, [state.status, onRunEnded]);
   const logRef = useRef<HTMLElement>(null);
   // The newest line is at the top: a log scrolled down earlier must not hide it.
   useEffect(() => {
@@ -214,7 +240,8 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
         onExit={onExit}
       />
     )}
-    <div className="flex h-screen flex-col" inert={offer !== null || state.pendingEvent !== null || resultOpen}>
+    {tutorial && helpOpen && <HelpDialog hintsOn={tutorial.hintsOn} onHintsChange={tutorial.onHintsChange} onClose={closeHelp} />}
+    <div className="flex h-screen flex-col" inert={offer !== null || state.pendingEvent !== null || resultOpen || helpOpen}>
       <header className="flex items-center justify-between border-b border-cyan-900/60 px-4 py-2">
         <h1 className="font-bold tracking-[0.3em] text-cyan-300">VOID PROTOCOL</h1>
         <div className="flex gap-6 font-mono text-sm text-slate-400">
@@ -224,6 +251,13 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
           {setup !== null && <span data-testid="setup">{setupLabel(setup)}</span>}
         </div>
         <div className="flex gap-2">
+          {tutorial && (
+            <HelpButton
+              open={helpOpen}
+              onOpen={() => setHelpOpen(true)}
+              className="rounded border border-slate-700 px-3 py-1 text-sm text-slate-300 hover:border-cyan-500 hover:text-cyan-200"
+            />
+          )}
           {sound && <MuteButton {...sound} />}
           <button
             type="button"
@@ -259,9 +293,10 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
               </button>
             </section>
           )}
+          {tutorial && step && <NextStepHint step={step} onHide={() => tutorial.onHintsChange(false)} />}
           <StatusPanel state={state} />
           <CombatPanel state={state} onAttack={(targetId) => act({ type: 'attack', targetId })} />
-          <div className="min-h-12 flex-1 space-y-2 overflow-y-auto" data-testid="gear">
+          <div className="min-h-12 flex-1 space-y-2 overflow-y-auto" data-testid="gear" ref={gearRef}>
             <EquipmentPanel state={state} onAction={act} />
             <InventoryPanel state={state} onAction={act} />
             <SkillPanel state={state} onAction={act} />

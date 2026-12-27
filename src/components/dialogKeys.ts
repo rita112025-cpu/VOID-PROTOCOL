@@ -1,5 +1,5 @@
 import type { GameState } from '../core/GameState';
-import type { KeyInfo } from './input';
+import { keyToIntent, type Intent, type KeyInfo } from './input';
 import { offerIndexForKey } from './offerInput';
 
 /**
@@ -24,4 +24,13 @@ export function dialogOptionIndex(state: GameState, info: KeyInfo): number | nul
   if (dialog === null) return null;
   const count = dialog === 'event' ? 3 : state.player.skillOffer!.length;
   return offerIndexForKey(info, count);
+}
+
+/**
+ * What a key means for the game itself. Null while anything lies in front of
+ * it: the help, a pending dialog or the end of the run.
+ */
+export function gameIntent(state: GameState, info: KeyInfo, helpOpen: boolean): Intent | null {
+  if (helpOpen || pendingDialog(state) !== null || state.status !== 'playing') return null;
+  return keyToIntent(info);
 }
