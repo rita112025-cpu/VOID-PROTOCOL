@@ -1,5 +1,7 @@
 import { enemyIsInRange } from '../combat/targeting';
 import type { GameState } from '../core/GameState';
+import type { Position } from '../core/geometry';
+import type { FigureId, Frame } from './animation';
 import { bossOverlay } from './bossOverlays';
 import { phaseLabelSide } from './phaseLabel';
 import { groundItemMarks, type GroundMark, type MarkCategory } from './groundItemMarks';
@@ -86,8 +88,11 @@ function drawGroundMark(ctx: CanvasRenderingContext2D, mark: GroundMark): void {
   }
 }
 
-export function drawGame(ctx: CanvasRenderingContext2D, state: GameState): void {
+/** Draws the state; with a frame, as it looks part of the way through the effects that led to it. */
+export function drawGame(ctx: CanvasRenderingContext2D, state: GameState, frame: Frame | null = null): void {
   const { map, player } = state;
+  const shownAt = (figure: FigureId, position: Position): Position => frame?.positions.get(figure) ?? position;
+  const flashOf = (figure: FigureId): number => (frame !== null && frame.flashing.has(figure) ? frame.flash : 0);
   ctx.fillStyle = COLORS.background;
   ctx.fillRect(0, 0, map.width * TILE_SIZE, map.height * TILE_SIZE);
 
@@ -113,16 +118,18 @@ export function drawGame(ctx: CanvasRenderingContext2D, state: GameState): void 
   }
   drawWallEdges(ctx, state);
   for (const mark of groundItemMarks(state)) drawGroundMark(ctx, mark);
-  drawBossOverlays(ctx, state);
+  drawBossOverlays(ctx, state, frame?.lockAlpha ?? 1);
+  if (frame !== null && frame.flash > 0) drawBlast(ctx, frame);
 
   const canStrike = state.status === 'playing' && player.attacksLeft > 0;
   for (const enemy of state.enemies) {
     const reachable = canStrike && enemyIsInRange(state, enemy);
-    drawEnemy(ctx, enemy, reachable);
+    drawEnemy(ctx, { ...enemy, position: shownAt(enemy.id, enemy.position) }, reachable, flashOf(enemy.id));
   }
 
-  const cx = player.position.x * TILE_SIZE + TILE_SIZE / 2;
-  const cy = player.position.y * TILE_SIZE + TILE_SIZE / 2;
+  const at = shownAt('player', player.position);
+  const cx = at.x * TILE_SIZE + TILE_SIZE / 2;
+  const cy = at.y * TILE_SIZE + TILE_SIZE / 2;
   ctx.fillStyle = state.status === 'lost' ? 'rgba(239, 68, 68, 0.4)' : COLORS.playerGlow;
   ctx.beginPath();
   ctx.arc(cx, cy, TILE_SIZE * 0.6, 0, Math.PI * 2);
@@ -131,17 +138,54 @@ export function drawGame(ctx: CanvasRenderingContext2D, state: GameState): void 
   ctx.beginPath();
   ctx.arc(cx, cy, TILE_SIZE * 0.32, 0, Math.PI * 2);
   ctx.fill();
+  drawFlash(ctx, flashOf('player'));
 
   // Labels come after every figure, so nothing on a neighbouring tile can cover them.
   for (const enemy of state.enemies) {
-    if (enemy.kind === 'guardian' && enemy.guard?.active === true) drawGuardStance(ctx, enemy);
+    if (enemy.kind === 'guardian' && enemy.guard?.active === true) drawGuardStance(ctx, { ...enemy, position: shownAt(enemy.id, enemy.position) });
   }
   drawBossLabels(ctx, state);
+  if (frame !== null) drawDamageNumbers(ctx, state, frame);
 
   if (state.status === 'lost') {
     ctx.fillStyle = 'rgba(5, 8, 13, 0.55)';
     ctx.fillRect(0, 0, map.width * TILE_SIZE, map.height * TILE_SIZE);
   }
+}
+
+/** Whitens the shape just traced and filled. */
+function drawFlash(ctx: CanvasRenderingContext2D, strength: number): void {
+  if (strength <= 0) return;
+  ctx.fillStyle = `rgba(255, 255, 255, ${strength.toFixed(3)})`;
+  ctx.fill();
+}
+
+/** The blast going off: brightest at once, then fading. */
+function drawBlast(ctx: CanvasRenderingContext2D, frame: Frame): void {
+  ctx.fillStyle = `rgba(255, 237, 213, ${(frame.flash * 0.7).toFixed(3)})`;
+  for (const tile of frame.blast) ctx.fillRect(tile.x * TILE_SIZE, tile.y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+}
+
+/** HP lost, moving away from the figure that lost it: upwards, or downwards from a boss with its phase label above. */
+function drawDamageNumbers(ctx: CanvasRenderingContext2D, state: GameState, frame: Frame): void {
+  const boss = bossOverlay(state);
+  const labelAbove = boss !== null && phaseLabelSide(state, boss.position) === 'above';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3;
+  for (const { figure, position, amount, alpha, rise } of frame.numbers) {
+    const x = position.x * TILE_SIZE + TILE_SIZE / 2;
+    const below = labelAbove && figure === state.boss?.enemyId;
+    const y = position.y * TILE_SIZE + (below ? TILE_SIZE + 6 + rise * 10 : -4 - rise * 10);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = LABEL_DARK;
+    ctx.strokeText(`-${amount}`, x, y);
+    ctx.fillStyle = figure === 'player' ? '#fca5a5' : LABEL_LIGHT;
+    ctx.fillText(`-${amount}`, x, y);
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1;
 }
 
 /** Body outline per kind: Drone diamond, Robot square, Mutant triangle, anything else (Hunter for now) a circle. */
@@ -166,7 +210,7 @@ function traceBody(ctx: CanvasRenderingContext2D, kind: AnyEnemyKind, cx: number
 }
 
 /** The boss lock, blast rings and shield ring, under the enemies but over the floor. */
-function drawBossOverlays(ctx: CanvasRenderingContext2D, state: GameState): void {
+function drawBossOverlays(ctx: CanvasRenderingContext2D, state: GameState, lockAlpha: number): void {
   const overlay = bossOverlay(state);
   if (overlay === null) return;
   if (overlay.blast !== null) {
@@ -180,6 +224,7 @@ function drawBossOverlays(ctx: CanvasRenderingContext2D, state: GameState): void
     }
   }
   if (overlay.telegraph !== null) {
+    ctx.globalAlpha = lockAlpha;
     for (const tile of overlay.telegraph) {
       ctx.fillStyle = 'rgba(239, 68, 68, 0.3)';
       ctx.fillRect(tile.x * TILE_SIZE, tile.y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
@@ -187,6 +232,7 @@ function drawBossOverlays(ctx: CanvasRenderingContext2D, state: GameState): void
       ctx.lineWidth = 1;
       ctx.strokeRect(tile.x * TILE_SIZE + 0.5, tile.y * TILE_SIZE + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
     }
+    ctx.globalAlpha = 1;
   }
   if (overlay.shielded) {
     ctx.strokeStyle = '#f43f5e';
@@ -204,7 +250,7 @@ function drawBossOverlays(ctx: CanvasRenderingContext2D, state: GameState): void
   }
 }
 
-function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, reachable: boolean): void {
+function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, reachable: boolean, flash: number): void {
   const px = enemy.position.x * TILE_SIZE;
   const py = enemy.position.y * TILE_SIZE;
   const cx = px + TILE_SIZE / 2;
@@ -221,6 +267,7 @@ function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy, reachable: boole
   traceBody(ctx, enemy.kind, cx, cy, r);
   ctx.fillStyle = ENEMY_COLOR[enemy.kind];
   ctx.fill();
+  drawFlash(ctx, flash);
   ctx.strokeStyle = STATE_OUTLINE[enemy.aiState];
   ctx.lineWidth = enemy.aiState === 'idle' ? 1 : 2;
   if (enemy.aiState === 'search') ctx.setLineDash([3, 2]);
