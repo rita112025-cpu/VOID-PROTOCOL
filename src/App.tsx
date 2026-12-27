@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { createSoundPlayer } from './audio/soundPlayer';
 import { startRun } from './core/GameEngine';
 import type { GameState } from './core/GameState';
 import { GameScreen } from './components/GameScreen';
@@ -8,6 +9,7 @@ import { isSetupUnlocked, setupOf, unlockedOf } from './components/setupView';
 import { STANDARD_SETUP, type RunSetup } from './data/runSetup';
 import { createBrowserProgressStore } from './platform/browserProgressStore';
 import { createBrowserSaveSystem } from './platform/browserSaveSystem';
+import { createBrowserSettingsStore } from './platform/browserSettingsStore';
 import { randomSeed } from './platform/randomSeed';
 import { newRunId } from './platform/runId';
 import type { ProgressLoad } from './systems/ProgressStore';
@@ -17,6 +19,8 @@ import { MapGenerationError } from './world/MapGenerator';
 
 const saveSystem = createBrowserSaveSystem();
 const progressStore = createBrowserProgressStore();
+const settingsStore = createBrowserSettingsStore();
+const soundPlayer = createSoundPlayer(() => new AudioContext());
 
 /** load() is read-only, so this is safe inside render-phase initializers. */
 function readSaves(): MenuSaves {
@@ -66,6 +70,29 @@ export function App() {
   const [startError, setStartError] = useState<string | null>(null);
   /** Offered first in the menu; forgotten when the page is reloaded. */
   const [lastSetup, setLastSetup] = useState<Readonly<RunSetup>>(STANDARD_SETUP);
+  const [muted, setMuted] = useState(() => settingsStore.load().muted);
+
+  useEffect(() => soundPlayer.setMuted(muted), [muted]);
+  useEffect(() => {
+    // Kept for good: a browser may pause the audio again, for example on a phone.
+    window.addEventListener('click', soundPlayer.unlock, true);
+    window.addEventListener('keydown', soundPlayer.unlock, true);
+    return () => {
+      window.removeEventListener('click', soundPlayer.unlock, true);
+      window.removeEventListener('keydown', soundPlayer.unlock, true);
+    };
+  }, []);
+
+  const sound = useMemo(
+    () => ({
+      muted,
+      onToggle: (): void => {
+        setMuted(!muted);
+        settingsStore.save({ muted: !muted });
+      },
+    }),
+    [muted],
+  );
 
   const openGame = (state: GameState, run: RunInfo | undefined): void => {
     setGame({ state, run });
@@ -124,6 +151,7 @@ export function App() {
         }}
         onContinue={openGame}
         onOpenProgress={() => leaveGame(true)}
+        sound={sound}
       />
     );
   }
@@ -134,6 +162,8 @@ export function App() {
       run={game.run}
       saveSystem={saveSystem}
       progressStore={progressStore}
+      sound={sound}
+      onSound={soundPlayer.play}
       onRestart={(seed) => startGame(seed, setupOf(game.run))}
       onNewGame={() => startGame(null, setupOf(game.run))}
       onHistory={() => leaveGame(true)}

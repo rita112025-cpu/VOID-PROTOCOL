@@ -4,6 +4,7 @@ import { STANDARD_SETUP, type RunSetup } from '../data/runSetup';
 import type { ProgressLoad } from '../systems/ProgressStore';
 import type { LoadResult, RunInfo } from '../systems/SaveSystem';
 import { ConfirmDialog } from './ConfirmDialog';
+import { MuteButton, type SoundSwitch } from './MuteButton';
 import { progressProblem } from './progressView';
 import { resumable } from './resume';
 import { describeLoadProblem, manualLoadPrompt, migrationNotice, newGamePrompt, type ConfirmPrompt, type LoadProblem } from './saveMessages';
@@ -26,6 +27,8 @@ interface MainMenuProps {
   /** `run` comes from the same save as `state`; undefined when that save has none. */
   onContinue: (state: GameState, run: RunInfo | undefined) => void;
   onOpenProgress: () => void;
+  /** The button is left out without it. */
+  sound?: SoundSwitch;
 }
 
 function runOf(result: LoadResult): RunInfo | undefined {
@@ -50,7 +53,7 @@ function SaveProblem({ problem }: { problem: LoadProblem }) {
   );
 }
 
-export function MainMenu({ saves, progress, startError, initialSetup = STANDARD_SETUP, onStart, onContinue, onOpenProgress }: MainMenuProps) {
+export function MainMenu({ saves, progress, startError, initialSetup = STANDARD_SETUP, onStart, onContinue, onOpenProgress, sound }: MainMenuProps) {
   const [seed, setSeed] = useState('');
   const autoState = resumable(saves.auto);
   const manualState = resumable(saves.manual);
@@ -88,7 +91,10 @@ export function MainMenu({ saves, progress, startError, initialSetup = STANDARD_
     <main className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_center,#0c1a24_0%,#05080d_70%)]">
       {/* inert keeps the menu behind an open dialog out of reach of Tab, clicks and Enter. */}
       <section inert={pendingManualLoad !== null || settingUp} className="w-[28rem] rounded-lg border border-cyan-900/60 bg-slate-950/80 p-8 shadow-[0_0_40px_rgba(34,211,238,0.08)]">
-        <p className="text-xs tracking-[0.4em] text-cyan-500/70">EMERGENCY PROTOCOL ACTIVE</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs tracking-[0.4em] text-cyan-500/70">EMERGENCY PROTOCOL ACTIVE</p>
+          {sound && <MuteButton {...sound} />}
+        </div>
         <h1 className="mt-2 text-4xl font-bold tracking-widest text-cyan-300">VOID PROTOCOL</h1>
         <p className="mt-1 text-lg text-slate-400">虛空協議</p>
         <p className="mt-6 text-sm leading-relaxed text-slate-400">

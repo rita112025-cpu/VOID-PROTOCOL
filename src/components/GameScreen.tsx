@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { cuesBetween, type SoundCue } from '../audio/soundCues';
 import { enemyAt, nearestTarget } from '../combat/targeting';
 import { applyAction, type GameAction } from '../core/GameEngine';
 import type { GameState } from '../core/GameState';
@@ -17,6 +18,7 @@ import { keyToIntent, type KeyTarget } from './input';
 import { LevelUpDialog } from './LevelUpDialog';
 import { canSaveManually, saveManually } from './manualSave';
 import { EVENT_OPTIONS } from '../data/events';
+import { MuteButton, type SoundSwitch } from './MuteButton';
 import { ResultDialog } from './ResultDialog';
 import { isFewestTurnsWin, missingRecordNotice, recordBackupNotice, resultView } from './resultView';
 import { recordFinishedRun } from './runResult';
@@ -56,9 +58,13 @@ interface GameScreenProps {
   onNewGame?: () => void;
   /** Leave the finished run for the history; the button is left out without it. */
   onHistory?: () => void;
+  /** The mute button is left out without it. */
+  sound?: SoundSwitch;
+  /** Told what each step of the game sounds like. */
+  onSound?: (cues: readonly SoundCue[]) => void;
 }
 
-export function GameScreen({ initialState, saveSystem, run, progressStore, onExit, onRestart, onNewGame, onHistory }: GameScreenProps) {
+export function GameScreen({ initialState, saveSystem, run, progressStore, onExit, onRestart, onNewGame, onHistory, sound, onSound }: GameScreenProps) {
   const [state, dispatch] = useReducer(applyAction, initialState);
   const runSaves = useMemo(() => savesForRun(saveSystem, run), [saveSystem, run]);
   const [autosaveEnabled, setAutosaveEnabled] = useState(true);
@@ -100,6 +106,14 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
     // Recording the same end again reports nothing new, so keep what the first time unlocked.
     setRecorded((before) => ({ result, newBest, unlocked: [...(before?.unlocked ?? []), ...((result.ok && result.unlocked) || [])] }));
   }, [state, run, progressStore]);
+
+  /** The state last listened to; it starts as the opened one, so opening a game is silent. */
+  const heardRef = useRef(initialState);
+  useEffect(() => {
+    const cues = cuesBetween(heardRef.current, state);
+    heardRef.current = state;
+    if (cues.length > 0) onSound?.(cues);
+  }, [state, onSound]);
 
   const act = useCallback((action: GameAction): void => {
     setHint(null);
@@ -209,13 +223,16 @@ export function GameScreen({ initialState, saveSystem, run, progressStore, onExi
           <span>SEED {state.seed}</span>
           {setup !== null && <span data-testid="setup">{setupLabel(setup)}</span>}
         </div>
-        <button
-          type="button"
-          onClick={onExit}
-          className="rounded border border-slate-700 px-3 py-1 text-sm text-slate-300 hover:border-cyan-500 hover:text-cyan-200"
-        >
-          主選單
-        </button>
+        <div className="flex gap-2">
+          {sound && <MuteButton {...sound} />}
+          <button
+            type="button"
+            onClick={onExit}
+            className="rounded border border-slate-700 px-3 py-1 text-sm text-slate-300 hover:border-cyan-500 hover:text-cyan-200"
+          >
+            主選單
+          </button>
+        </div>
       </header>
 
       <div className="flex min-h-0 flex-1 gap-4 p-4">
